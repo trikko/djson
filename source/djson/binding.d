@@ -178,7 +178,9 @@ T fromJSON(T)(JValue v) {
 
 /++  Convert a D type T to a JValue. ++/
 JValue toJSON(T)(T value) {
-    static if (is(T == JValue) || is(T == JSONValue)) {
+    static if (is(T == JValue)) {
+        return value;
+    } else static if (is(T == JSONValue)) {
         return JValue(value);
     } else static if (isBasicType!T || is(T == string)) {
         return JValue(value);

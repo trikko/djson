@@ -39,6 +39,12 @@ JValue parseJSON(string data) pure @safe {
     return JValue.mkUnparsed(data);
 }
 
+/++ Same as `parseJSON(string)`, for mutable or const input: the data is copied first,
+    because the parsed tree keeps slices of it. ++/
+JValue parseJSON(const(char)[] data) pure @safe {
+    return parseJSON(data.idup);
+}
+
 /++ Helper function to strip leading JSON-standard whitespace.
     Whitespace includes space, tab, newline, and carriage return. ++/
 pragma(inline, true)
@@ -732,6 +738,12 @@ JValue parseJSONComplete(string data) @trusted {
     JValue result = parseValueFull(s);
     if (stripJSONWhitespace(s).length > 0) throw new JSONSyntaxException("Unexpected data after end of JSON");
     return result;
+}
+
+/++ Same as `parseJSONComplete(string)`, for mutable or const input: the data is copied first,
+    because the parsed tree keeps slices of it. ++/
+JValue parseJSONComplete(const(char)[] data) @trusted {
+    return parseJSONComplete(data.idup);
 }
 
 /++ Maximum nesting depth accepted by the eager parser (guards against stack overflow). ++/

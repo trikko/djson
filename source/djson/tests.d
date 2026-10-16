@@ -1557,3 +1557,103 @@ unittest {
     auto back = fromJSON!BindIdxNested(v);
     assert(back.x == 1 && back.y == 2 && back.z == 3);
 }
+
+// Arrays and objects built by hand from JValue[] / JObject.Pair[] are complete
+unittest {
+    auto a = JValue(JArray([JValue(1), JValue("x")]));
+    assert(a.length == 2 && a.get!int(0) == 1);
+    assert(a.toJSON() == `[1,"x"]`);
+    a ~= 2;
+    assert(a.toJSON() == `[1,"x",2]`);
+
+    JArray manual;
+    manual.elements ~= JValue(true);
+    assert(JValue(manual).toJSON() == `[true]`);
+
+    auto o = JValue(JObject([JObject.Pair("a", JValue(1))]));
+    assert(o.length == 1 && o.get!int("a") == 1);
+    o["b"] = 2;
+    assert(o.toJSON() == `{"a":1,"b":2}`);
+}
+
+// toJSON of JValue, JValue[] and structs with JValue fields
+private struct WithJValue { @JSON JValue extra; @JSON JValue[] list; @JSON int n; }
+
+unittest {
+    assert(toJSON(JValue(3)).toJSON() == `3`);
+    assert(toJSON([JValue(1), JValue("a")]).toJSON() == `[1,"a"]`);
+    assert(toJSON(["k": JValue(true)]).toJSON() == `{"k":true}`);
+
+    auto v = toJSON(WithJValue(parseJSON(`{"x":[1]}`), [JValue(null)], 7));
+    assert(v.toJSON() == `{"extra":{"x":[1]},"list":[null],"n":7}`);
+    auto back = fromJSON!WithJValue(v);
+    assert(back.extra.get!int("x", 0) == 1 && back.list.length == 1 && back.n == 7);
+}
+
+// Constructors from D arrays and associative arrays
+unittest {
+    assert(JValue([1, 2, 3]).toJSON() == `[1,2,3]`);
+    assert(JValue(["a", "b"]).toJSON() == `["a","b"]`);
+    assert(JValue([[1], [2, 3]]).toJSON() == `[[1],[2,3]]`);
+    assert(JValue((int[]).init).toJSON() == `[]`);
+    assert(JValue(["b": 2, "a": 1]).toJSON() == `{"a":1,"b":2}`);
+    assert(JValue(["l": [1, 2]]).toJSON() == `{"l":[1,2]}`);
+    assert(JValue(["j": JValue(null)]).toJSON() == `{"j":null}`);
+
+    const string cs = "c";
+    immutable string is_ = "i";
+    assert(JValue(cs).toJSON() == `"c"` && JValue(is_).toJSON() == `"i"`);
+
+    JValue j;
+    j["nums"] = [1, 2];
+    j["tags"] = ["x", "y"];
+    j["map"] = ["k": 1.5];
+    j.set([1, 2], "deep", "list");
+    assert(j.toJSON() == `{"nums":[1,2],"tags":["x","y"],"map":{"k":1.5},"deep":{"list":[1,2]}}`);
+}
+
+// opDollar
+unittest {
+    auto j = parseJSON(`[10, 20, 30]`);
+    assert(j[$ - 1].get!int == 30);
+    assert(j[$ - 3].get!int == 10);
+    j[$] = 40;
+    assert(j.toJSON() == `[10,20,30,40]`);
+}
+
+// getPtr and opIndex match keys literally, get/has/safe read a leading '/' as a JSON Pointer
+unittest {
+    auto j = parseJSON(`{"a": {"b": 1}, "/a": 2}`);
+    assert(j.get!int("/a/b") == 1);
+    assert(j.has("/a/b"));
+    assert(j.getPtr("/a/b") is null);
+    assert(j.getPtr("/a").get!int == 2);
+    assert(j["/a"].get!int == 2);
+}
+
+// parseJSON and parseJSONComplete accept mutable and const input, copying it
+unittest {
+    char[] buf = `{"s": "abc", "n": [1]}`.dup;
+    auto lazyJ = parseJSON(buf);
+    auto full = parseJSONComplete(buf);
+    const(char)[] cbuf = buf;
+    auto constJ = parseJSON(cbuf);
+    buf[7] = 'X'; // the parsed values must not see changes to the buffer
+    assert(lazyJ.get!string("s") == "abc");
+    assert(full.get!string("s") == "abc");
+    assert(constJ.get!string("s") == "abc");
+}
+
+// Negative zero is kept
+unittest {
+    import std.math : signbit;
+    assert(JValue(-0.0).toJSON() == `-0`);
+    assert(JValue(0.0).toJSON() == `0`);
+    foreach (src; [`-0`, `-0.0`, `-0e5`, `[-0]`]) {
+        assert(parseJSON(src).toJSON() == (src[0] == '[' ? `[-0]` : `-0`), src);
+        assert(parseJSONComplete(src).toJSON() == (src[0] == '[' ? `[-0]` : `-0`), src);
+    }
+    assert(signbit(parseJSON(`-0`).get!double));
+    assert(signbit(JValue(-0.0).toStdJSON().floating));
+    assert(signbit(JValue(JValue(-0.0).toStdJSON()).get!double));
+}

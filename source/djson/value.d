@@ -97,7 +97,7 @@ struct JObject {
     }
     Pair[] pairs;       /++ Storage for key-value pairs ++/
     package string unparsedData; // Remaining unparsed string data (lazy)
-    package bool isFullyParsed;  // True if all fields have been evaluated
+    package bool isFullyParsed = true; // True if all fields have been evaluated (only the lazy parser clears it)
     package bool hasPendingTail; // True if the last pair is registered but its value is still incomplete
 
     /++ Cast to string (JSON representation) or std.json.JSONValue. ++/
@@ -121,7 +121,7 @@ struct JObject {
 struct JArray {
     JValue[] elements;   /++ Storage for array elements ++/
     package string unparsedData; // Remaining unparsed string data (lazy)
-    package bool isFullyParsed;  // True if all elements have been evaluated
+    package bool isFullyParsed = true; // True if all elements have been evaluated (only the lazy parser clears it)
     package bool hasPendingTail; // True if the last element is registered but still incomplete
 
     /++ Cast to string (JSON representation) or std.json.JSONValue. ++/
@@ -173,11 +173,31 @@ struct JValue {
     /++ Construct a JSON numeric value from int. ++/
     this(int d) pure @safe { type = JType.Number; number = cast(double)d; }
     /++ Construct a JSON string value. ++/
-    this(string s) pure @safe { type = JType.String; str = s; }
+    this(T)(T s) pure @safe if (is(Unqual!T == string)) { type = JType.String; str = s; } // template: an int[] literal must not match it
     /++ Construct a JSON object. ++/
     this(JObject o) pure @safe { type = JType.Object; obj = o; }
     /++ Construct a JSON array. ++/
     this(JArray a) pure @safe { type = JType.Array; arr = a; }
+    /++ Construct a JSON array from a D array, converting each element (e.g. `JValue([1, 2, 3])`). ++/
+    this(T)(T[] a) if (!isSomeString!(T[])) {
+        becomeArray();
+        arr.elements.reserve(a.length);
+        foreach (ref el; a) {
+            static if (is(T == JValue)) arr.elements ~= el;
+            else arr.elements ~= JValue(el);
+        }
+    }
+    /++ Construct a JSON object from an associative array, converting each value (e.g. `JValue(["a": 1])`).
+        Associative arrays are unordered, so the members are sorted by key. ++/
+    this(V)(V[string] aa) {
+        import std.algorithm : sort;
+        becomeObject();
+        obj.pairs.reserve(aa.length);
+        foreach (key; aa.keys.sort) {
+            static if (is(V == JValue)) obj.pairs ~= JObject.Pair(key, aa[key]);
+            else obj.pairs ~= JObject.Pair(key, JValue(aa[key]));
+        }
+    }
     /++ Construct from a `std.json.JSONValue`, converting it recursively (the reverse of `toStdJSON`).
         `JSONValue` objects are unordered, so their members are sorted by key. ++/
     this(JSONValue v) @trusted {
@@ -385,6 +405,11 @@ struct JValue {
         return 0;
     }
 
+    /++ Enables `$` inside `[]`, e.g. `json[$ - 1]` for the last element of an array. ++/
+    size_t opDollar() {
+        return length;
+    }
+
     /++  Enables foreach iteration over array elements or object values.
          Example: `foreach(ref el; jsonArray) { ... }` ++/
     int opApply(scope int delegate(ref JValue) dg) {
@@ -435,7 +460,9 @@ struct JValue {
     }
 
     /++  Returns a pointer to a value in an object by its key.
-         Returns null if not found or if the node is not an object. ++/
+         Returns null if not found or if the node is not an object.
+         The key is matched literally: unlike `get`, `safe` and `has`, a key starting with `/`
+         is not read as a JSON Pointer (the same holds for `opIndex`). ++/
     JValue* getPtr(string key) {
         evaluateSelf();
         if (type != JType.Object) return null;
@@ -1127,7 +1154,8 @@ struct JValue {
             case JType.Null: jv = JSONValue(null); break;
             case JType.Bool: jv = JSONValue(boolean); break;
             case JType.Number: 
-                if (fitsInLong(number)) jv = JSONValue(cast(long)number);
+                import std.math : signbit;
+                if (fitsInLong(number) && !(number == 0 && signbit(number))) jv = JSONValue(cast(long)number);
                 else jv = JSONValue(number); 
                 break;
             case JType.String: jv = JSONValue(str); break;
@@ -1188,9 +1216,11 @@ private bool fitsInLong(double d) pure nothrow @nogc @safe {
     NaN and infinity have no JSON representation and are written as null. ++/
 private void writeNumber(ref Appender!string app, double d) @safe {
     import std.format : formattedWrite, sformat;
-    import std.math : isNaN, isInfinity;
+    import std.math : isNaN, isInfinity, signbit;
     if (d.isNaN || d.isInfinity) {
         app.put("null");
+    } else if (d == 0 && signbit(d)) {
+        app.put("-0");
     } else if (fitsInLong(d)) {
         formattedWrite(app, "%d", cast(long)d);
     } else {
