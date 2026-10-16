@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="UTF-8"/>
 		<meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0"/>
-		<title>Function parseJSON</title>
+		<title>parseJSON - multiple declarations</title>
 		<link rel="stylesheet" href="../../css/style.min.css"/>
 		<script type="text/javascript" src="../../js/script.min.js"></script>
 	</head>
@@ -67,7 +67,21 @@ document.getElementById('symbolSearchPane').style.display = 'block';</script>
 		</nav>
 		<div id="main-contents">
 			<div>
-				<h1>Function parseJSON</h1><p>Main entry point to parse a JSON string.
+				<h1>parseJSON - multiple declarations</h1>
+				<nav class="page-nav">
+					<ul>
+						<li>
+							<a href="#0">
+								Function <code>parseJSON</code>
+							</a>
+						</li>
+						<li>
+							<a href="#1">
+								Function <code>parseJSON</code>
+							</a>
+						</li>
+					</ul>
+				</nav><h2 id="0">Function parseJSON</h2><p>Main entry point to parse a JSON string.
     Returns a JValue that will be parsed lazily as fields are accessed.
 </p>
 				<div class="prototype">
@@ -75,6 +89,19 @@ document.getElementById('symbolSearchPane').style.display = 'block';</script>
 						<div class="single-prototype">
 				<a href="../../djson/value/JValue.html"><span class="typ">JValue</span></a> <span class="pln">parseJSON</span><span class="pun">(</span>
 				<br/>&nbsp;&nbsp;<span class="typ">string</span> <span class="pln">data</span>
+				<br/>
+				<span class="pun">)</span><span class="pln"> </span><span class="kwd">pure @safe</span><span class="pun">;</span>
+						</div>
+					</code>
+				</div>
+				<h2 id="1">Function parseJSON</h2><p>Same as <code class="lang-d"><a href="../../djson/parser/parseJSON.html"><span class="pln">parseJSON</span></a><span class="pun">(</span><span class="typ">string</span><span class="pun">)</span></code>, for mutable or const input: the data is copied first,
+    because the parsed tree keeps slices of it.
+</p>
+				<div class="prototype">
+					<code class="lang-d">
+						<div class="single-prototype">
+				<a href="../../djson/value/JValue.html"><span class="typ">JValue</span></a> <span class="pln">parseJSON</span><span class="pun">(</span>
+				<br/>&nbsp;&nbsp;<span class="kwd">const</span><span class="pun">(</span><span class="typ">char</span><span class="pun">)</span><span class="pun">[]</span> <span class="pln">data</span>
 				<br/>
 				<span class="pun">)</span><span class="pln"> </span><span class="kwd">pure @safe</span><span class="pun">;</span>
 						</div>

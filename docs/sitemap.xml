@@ -33,6 +33,8 @@
 <url><loc>http://127.0.0.1/djson/parser.html</loc></url>
 <url><loc>http://127.0.0.1/djson/parser/maxNestingDepth.html</loc></url>
 <url><loc>http://127.0.0.1/djson/parser/parseJSON.html</loc></url>
+<url><loc>http://127.0.0.1/djson/parser/parseJSON.html</loc></url>
+<url><loc>http://127.0.0.1/djson/parser/parseJSONComplete.html</loc></url>
 <url><loc>http://127.0.0.1/djson/parser/parseJSONComplete.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JArray.html</loc></url>
@@ -72,6 +74,7 @@
 <url><loc>http://127.0.0.1/djson/value/JValue.opApply.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.opApply.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.opApply.html</loc></url>
+<url><loc>http://127.0.0.1/djson/value/JValue.opDollar.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.opIndex.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.opIndex.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.opIndexAssign.html</loc></url>
@@ -85,6 +88,8 @@
 <url><loc>http://127.0.0.1/djson/value/JValue.select.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.set.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.str.html</loc></url>
+<url><loc>http://127.0.0.1/djson/value/JValue.this.html</loc></url>
+<url><loc>http://127.0.0.1/djson/value/JValue.this.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.this.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.this.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.this.html</loc></url>

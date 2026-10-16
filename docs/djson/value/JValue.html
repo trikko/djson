@@ -169,6 +169,27 @@ document.getElementById('symbolSearchPane').style.display = 'block';</script>
 								<a href="../../djson/value/JValue.this.html" class="public">
 									<code>this</code>
 								</a>
+								<span class="tableEntryAnnotation">(a)</span>
+							</td>
+							<td>Construct a JSON array from a D array, converting each element (e.g. <code class="lang-d"><a href="../../djson/value/JValue.html"><span class="typ">JValue</span></a><span class="pun">([</span><span class="lit">1</span><span class="pun">, </span><span class="lit">2</span><span class="pun">, </span><span class="lit">3</span><span class="pun">])</span></code>).
+</td>
+						</tr>
+						<tr>
+							<td>
+								<a href="../../djson/value/JValue.this.html" class="public">
+									<code>this</code>
+								</a>
+								<span class="tableEntryAnnotation">(aa)</span>
+							</td>
+							<td>Construct a JSON object from an associative array, converting each value (e.g. <code class="lang-d"><a href="../../djson/value/JValue.html"><span class="typ">JValue</span></a><span class="pun">([</span><span class="str">"a"</span><span class="pun">: </span><span class="lit">1</span><span class="pun">])</span></code>).
+        Associative arrays are unordered, so the members are sorted by key.
+</td>
+						</tr>
+						<tr>
+							<td>
+								<a href="../../djson/value/JValue.this.html" class="public">
+									<code>this</code>
+								</a>
 								<span class="tableEntryAnnotation">(v)</span>
 							</td>
 							<td>Construct from a <code class="lang-d"><span class="pln">std<wbr/></span><span class="pun">.</span><span class="pln">json<wbr/></span><span class="pun">.</span><span class="typ">JSONValue</span></code>, converting it recursively (the reverse of <code class="lang-d"><a href="../../djson/value/JValue.toStdJSON.html"><span class="pln">toStdJSON</span></a></code>).
@@ -343,6 +364,8 @@ document.getElementById('symbolSearchPane').style.display = 'block';</script>
 							</td>
 							<td>Returns a pointer to a value in an object by its key.
          Returns null if not found or if the node is not an object.
+         The key is matched literally: unlike <code class="lang-d"><a href="../../djson/value/JValue.get.html"><span class="pln">get</span></a></code>, <code class="lang-d"><a href="../../djson/value/JValue.safe.html"><span class="pln">safe</span></a></code> and <code class="lang-d"><a href="../../djson/value/JValue.has.html"><span class="pln">has</span></a></code>, a key starting with <code class="lang-d"><span class="pun">/</span></code>
+         is not read as a JSON Pointer (the same holds for <code class="lang-d"><a href="../../djson/value/JValue.opIndex.html"><span class="pln">opIndex</span></a></code>).
 </td>
 						</tr>
 						<tr>
@@ -394,6 +417,16 @@ document.getElementById('symbolSearchPane').style.display = 'block';</script>
 								<span class="tableEntryAnnotation">(dg)</span>
 							</td>
 							<td>Enables foreach iteration over object key-value pairs in insertion order.
+</td>
+						</tr>
+						<tr>
+							<td>
+								<a href="../../djson/value/JValue.opDollar.html" class="public">
+									<code>opDollar</code>
+								</a>
+								<span class="tableEntryAnnotation">()</span>
+							</td>
+							<td>Enables <code class="lang-d"><span class="pun">$</span></code> inside <code class="lang-d"><span class="pun">[]</span></code>, e.g. <code class="lang-d"><span class="pln">json</span><span class="pun">[$ - </span><span class="lit">1</span><span class="pun">]</span></code> for the last element of an array.
 </td>
 						</tr>
 						<tr>

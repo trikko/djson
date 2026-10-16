@@ -1,6 +1,6 @@
 # djson: lazy JSON for D
 
-djson is a lazy JSON parser and serializer for the D programming language, in pure D, with no dependencies. This file documents version 0.9.5. It parses only the parts of a document that are read; it also has an eager parser, JSONPath queries, a single-pass callback walker, struct binding, builders, mutation, resumable parsing of truncated input and conversion to and from `std.json`.
+djson is a lazy JSON parser and serializer for the D programming language, in pure D, with no dependencies. This file documents version 0.9.6. It parses only the parts of a document that are read; it also has an eager parser, JSONPath queries, a single-pass callback walker, struct binding, builders, mutation, resumable parsing of truncated input and conversion to and from `std.json`.
 
 The whole API, with the rules and worked examples, is in [llms-full.txt](https://trikko.github.io/djson/llms-full.txt). The rules that are easiest to get wrong are in [AGENTS.md](https://trikko.github.io/djson/AGENTS.md). HTML reference: <https://trikko.github.io/djson/djson.html>.
 
@@ -38,7 +38,7 @@ void main() {
 - Reading: `get!T(path...)` (throws if missing), `safe!T(path...)` (`.found`, `.value`, `.or(fallback)`), `has(path...)`, `json["key"]`, `json[0]`, `getPtr`, `isNull`/`isBool`/`isNumber`/`isString`/`isObject`/`isArray`, `length`.
 - Iteration: `foreach (ref v; json)`, `foreach (size_t i, ref v; json)`, `foreach (string key, ref v; json)`.
 - Mutation: `json["k"] = v`, `json[3] = v`, `json ~= v`, `set(v, path...)`, `append(v, path...)`, `remove(key)`, `remove(index)`.
-- Builders: `JSOB("key", value, ...)`, `JSAB(values...)`.
+- Builders: `JSOB("key", value, ...)`, `JSAB(values...)`; constructors from D arrays and associative arrays: `JValue([1, 2])`, `JValue(["a": 1])`.
 - Serialization: `toJSON()`, `toJSON(true)` (indented), `toString()`.
 - JSONPath: `select("$.store.book[*].price")` returns references to the matching nodes (`foreach (path, ref v; ...)`, `remove()`, `isComplete`); `pathToString(path)`.
 - Walker: `text.walkJSON!("$.a[*].x", (double v) { ... }, "/b", (string s) { ... })` reads the text once, without building a tree; return `WalkControl.stop` to end early.

@@ -83,6 +83,8 @@ document.getElementById('symbolSearchPane').style.display = 'block';</script>
 					</ul>
 				</nav><h2 id="0">Function JValue.getPtr</h2><p>Returns a pointer to a value in an object by its key.
          Returns null if not found or if the node is not an object.
+         The key is matched literally: unlike <code class="lang-d"><a href="../../djson/value/JValue.get.html"><span class="pln">get</span></a></code>, <code class="lang-d"><a href="../../djson/value/JValue.safe.html"><span class="pln">safe</span></a></code> and <code class="lang-d"><a href="../../djson/value/JValue.has.html"><span class="pln">has</span></a></code>, a key starting with <code class="lang-d"><span class="pun">/</span></code>
+         is not read as a JSON Pointer (the same holds for <code class="lang-d"><a href="../../djson/value/JValue.opIndex.html"><span class="pln">opIndex</span></a></code>).
 </p>
 				<div class="prototype">
 					<code class="lang-d">

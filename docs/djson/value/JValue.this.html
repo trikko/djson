@@ -115,6 +115,16 @@ document.getElementById('symbolSearchPane').style.display = 'block';</script>
 								Function <code>JValue.this</code>
 							</a>
 						</li>
+						<li>
+							<a href="#9">
+								Function <code>JValue.this</code>
+							</a>
+						</li>
+						<li>
+							<a href="#10">
+								Function <code>JValue.this</code>
+							</a>
+						</li>
 					</ul>
 				</nav><h2 id="0">Function JValue.this</h2><p>Construct a JSON null value.
 </p>
@@ -181,10 +191,12 @@ document.getElementById('symbolSearchPane').style.display = 'block';</script>
 				<div class="prototype">
 					<code class="lang-d">
 						<div class="single-prototype">
-				<span class="kwd">ref </span><span class="pln">this</span><span class="pun">(</span>
-				<br/>&nbsp;&nbsp;<span class="typ">string</span> <span class="pln">s</span>
+				<span class="pln">this</span>(T)<span class="pun">(</span>
+				<br/>&nbsp;&nbsp;<span class="pln">T</span> <span class="pln">s</span>
 				<br/>
-				<span class="pun">)</span><span class="pln"> </span><span class="kwd">pure @safe</span><span class="pun">;</span>
+				<span class="pun">)</span><span class="pln"> </span><span class="kwd">pure @safe</span>
+				<br/>
+				<span class="kwd">if</span> <span class="pun">(</span><span class="kwd">is</span><span class="pun">(</span><span class="typ">Unqual</span><span class="pun">!</span><span class="pln">T </span><span class="pun">== </span><span class="typ">string</span><span class="pun">)</span><span class="pun">);</span>
 						</div>
 					</code>
 				</div>
@@ -212,7 +224,34 @@ document.getElementById('symbolSearchPane').style.display = 'block';</script>
 						</div>
 					</code>
 				</div>
-				<h2 id="8">Function JValue.this</h2><p>Construct from a <code class="lang-d"><span class="pln">std<wbr/></span><span class="pun">.</span><span class="pln">json<wbr/></span><span class="pun">.</span><span class="typ">JSONValue</span></code>, converting it recursively (the reverse of <code class="lang-d"><a href="../../djson/value/JValue.toStdJSON.html"><span class="pln">toStdJSON</span></a></code>).
+				<h2 id="8">Function JValue.this</h2><p>Construct a JSON array from a D array, converting each element (e.g. <code class="lang-d"><a href="../../djson/value/JValue.html"><span class="typ">JValue</span></a><span class="pun">([</span><span class="lit">1</span><span class="pun">, </span><span class="lit">2</span><span class="pun">, </span><span class="lit">3</span><span class="pun">])</span></code>).
+</p>
+				<div class="prototype">
+					<code class="lang-d">
+						<div class="single-prototype">
+				<span class="pln">this</span>(T)<span class="pun">(</span>
+				<br/>&nbsp;&nbsp;<span class="pln">T</span><span class="pun">[]</span> <span class="pln">a</span>
+				<br/>
+				<span class="pun">)</span>
+				<br/>
+				<span class="kwd">if</span> <span class="pun">(</span><span class="pun">!</span><span class="pln">isSomeString</span><span class="pun">!(</span><span class="pln">T</span><span class="pun">[])</span><span class="pun">);</span>
+						</div>
+					</code>
+				</div>
+				<h2 id="9">Function JValue.this</h2><p>Construct a JSON object from an associative array, converting each value (e.g. <code class="lang-d"><a href="../../djson/value/JValue.html"><span class="typ">JValue</span></a><span class="pun">([</span><span class="str">"a"</span><span class="pun">: </span><span class="lit">1</span><span class="pun">])</span></code>).
+        Associative arrays are unordered, so the members are sorted by key.
+</p>
+				<div class="prototype">
+					<code class="lang-d">
+						<div class="single-prototype">
+				<span class="pln">this</span>(V)<span class="pun">(</span>
+				<br/>&nbsp;&nbsp;<span class="pln">V</span><span class="pun">[</span><span class="typ">string</span><span class="pun">]</span> <span class="pln">aa</span>
+				<br/>
+				<span class="pun">)</span><span class="pun">;</span>
+						</div>
+					</code>
+				</div>
+				<h2 id="10">Function JValue.this</h2><p>Construct from a <code class="lang-d"><span class="pln">std<wbr/></span><span class="pun">.</span><span class="pln">json<wbr/></span><span class="pun">.</span><span class="typ">JSONValue</span></code>, converting it recursively (the reverse of <code class="lang-d"><a href="../../djson/value/JValue.toStdJSON.html"><span class="pln">toStdJSON</span></a></code>).
         <code class="lang-d"><span class="typ">JSONValue</span></code> objects are unordered, so their members are sorted by key.
 </p>
 				<div class="prototype">

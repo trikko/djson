@@ -327,6 +327,11 @@ auto json = JSOB(
 
 // Add to an existing object
 json["new_key"] = "new_value";
+
+// D arrays and associative arrays convert directly
+json["scores"] = [10, 20, 30];
+json["limits"] = ["min": 0, "max": 9];   // keys come out sorted
+auto last = json["scores"][$ - 1];       // 30
 ```
 
 ### Serialization

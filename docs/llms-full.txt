@@ -1,6 +1,6 @@
 # djson: lazy JSON for D — full reference
 
-djson is a lazy JSON parser and serializer for the D programming language, in pure D, with no dependencies. This file documents version 0.9.5. It parses only the parts of a document that are read, and also offers an eager parser, JSONPath (RFC 9535) queries, a single-pass callback walker, struct binding, builders, mutation, resumable parsing of truncated input and conversion to and from `std.json`. It passes all 283 tests of the JSONTestSuite.
+djson is a lazy JSON parser and serializer for the D programming language, in pure D, with no dependencies. This file documents version 0.9.6. It parses only the parts of a document that are read, and also offers an eager parser, JSONPath (RFC 9535) queries, a single-pass callback walker, struct binding, builders, mutation, resumable parsing of truncated input and conversion to and from `std.json`. It passes all 283 tests of the JSONTestSuite.
 
 - Repository: <https://github.com/trikko/djson>
 - API reference (HTML): <https://trikko.github.io/djson/djson.html>
@@ -10,7 +10,7 @@ djson is a lazy JSON parser and serializer for the D programming language, in pu
 
 - **Lazy by default**: `parseJSON` only stores the text. Each access parses what it needs and keeps the result, so reading the same part again is free. Syntax errors are reported when the broken part is read (`JSONSyntaxException`); parts never read are never validated. `parseJSONComplete` parses and validates everything in one pass.
 - **One value type**: every node is a `JValue` (a struct). Its `type` is a `JType`: `Null`, `Bool`, `Number`, `String`, `Object`, `Array` (and `Unparsed` for a lazy node not evaluated yet: the `isXxx` properties and every accessor evaluate it first).
-- **Numbers are `double`**: `get!int`/`get!long` cast (truncating), integers above 2^53 lose precision. Integers are written without a decimal point; NaN and infinity are written as `null`.
+- **Numbers are `double`**: `get!int`/`get!long` cast (truncating), integers above 2^53 lose precision. Integers are written without a decimal point, negative zero as `-0` *(since 0.9.6)*; NaN and infinity are written as `null`.
 - **Objects keep the order** of the input (and of insertion); duplicated keys are kept as they are.
 - **Paths**: the path-based methods (`get`, `safe`, `has`, `set`, `append`) take either variadic segments (`"users", 0, "name"`: strings are keys, integers are indices) or one JSON Pointer string (RFC 6901, starting with `/`: `"/users/0/name"`; `~1` is `/`, `~0` is `~`; `"/"` is the node itself). A single string without a leading `/` is a key. JSONPath (`$...`) is used only by `select` and `walkJSON`.
 - **Errors**: `JSONException` for a missing path, a wrong type, an invalid JSONPath; `JSONSyntaxException` (a `JSONException`) for invalid JSON; `JSONPartialException` (a `JSONException`) when the input ends before the value being read.
@@ -21,6 +21,7 @@ djson is a lazy JSON parser and serializer for the D programming language, in pu
 
 - `JValue parseJSON(string data)`: A lazy root node. Never throws: errors come out when the data is read.
 - `JValue parseJSONComplete(string data)`: Parses and validates the whole document eagerly. Throws `JSONException` on empty input, `JSONSyntaxException` on invalid JSON or on text after the document, `JSONPartialException` on truncated input.
+- `parseJSON(const(char)[] data)`, `parseJSONComplete(const(char)[] data)` *(since 0.9.6)*: The same for `char[]` or `const(char)[]` input, which is copied first (the tree keeps slices of the text). Pass a `string` to avoid the copy.
 - `void JValue.parseAll()`: Parses everything left in a lazy tree (after it, nothing is lazy).
 - `enum maxNestingDepth = 1000`: Maximum nesting accepted by the eager parser.
 - `string JValue.trailingData()`: On the root, the non-whitespace text after the end of the document (empty if none). `parseJSON` accepts trailing text; use this to detect it or to read concatenated documents.
@@ -31,8 +32,9 @@ djson is a lazy JSON parser and serializer for the D programming language, in pu
 - `T get(T)()`: The node itself converted to `T`.
 - `SafeResult!T safe(T, Args...)(Args path)`, `SafeResult!T safe(T)()`: Like `get` but never throws for a missing path or a wrong type (only `JSONPartialException` on truncated input).
 - `bool has(Args...)(Args path)`: True if the path exists (also when its value is `null`).
-- `ref JValue opIndex(string key)`, `ref JValue opIndex(size_t index)`: `json["key"]`, `json[0]`. Throw `JSONException` if missing.
+- `ref JValue opIndex(string key)`, `ref JValue opIndex(size_t index)`: `json["key"]`, `json[0]`. Throw `JSONException` if missing. `$` is the length: `json[$ - 1]` is the last element *(since 0.9.6)*.
 - `JValue* getPtr(string key)`, `JValue* getPtr(size_t index)`: A pointer to the member or element, `null` if missing or if the node is not an object/array.
+- `opIndex` and `getPtr` take one key, matched literally: `json["/a/b"]` is the member named `/a/b`, not a JSON Pointer (unlike `get`, `safe` and `has`).
 - `bool isNull`, `isBool`, `isNumber`, `isString`, `isObject`, `isArray`: Type checks.
 - `JType type`: The current type (may be `Unparsed` before the first access; prefer the `isXxx` properties).
 - `size_t length`: Members of an object or elements of an array; 0 for other types.
@@ -54,15 +56,18 @@ djson is a lazy JSON parser and serializer for the D programming language, in pu
 ## Mutation (`JValue`)
 
 - `void opIndexAssign(T)(T value, string key)`: `json["k"] = value;` adds or replaces a member. A `null` node becomes an object; any other non-object throws `JSONException`.
-- `void opIndexAssign(T)(T value, size_t index)`: `json[3] = value;`. A `null` node becomes an array; an index past the end pads with `null`.
+- `void opIndexAssign(T)(T value, size_t index)`: `json[3] = value;`. A `null` node becomes an array; an index past the end pads with `null`. `json[$] = value;` appends.
 - `void opOpAssign!"~"(T)(T value)`: `json ~= value;` appends to an array. A `null` node becomes `[value]`; any other value becomes `[old, value]`.
 - `void set(T, Args...)(T value, Args path)`: Sets the value at `path`, creating missing objects (for string segments) and arrays (for integer segments, or numeric segments of a JSON Pointer). Throws `JSONException` if the path crosses a primitive. JSON Pointer `-` is not supported: use `append`.
 - `void append(T, Args...)(T value, Args path)`: Appends to the array at `path`, creating it if missing (a non-array value is promoted to `[old, value]`).
 - `bool remove(string key)`, `bool remove(size_t index)`: Remove a member / element of this node; false if not found or of another type.
-- `value` can be anything with a `JValue` constructor: `null`, `bool`, `int`, `long`, `double`, `string`, `JValue`, `JObject`, `JArray`, `std.json.JSONValue`.
+- `value` can be anything with a `JValue` constructor: `null`, `bool`, `int`, `long`, `double`, `string`, D arrays and associative arrays of these, `JValue`, `JObject`, `JArray`, `std.json.JSONValue`. For example `json["tags"] = ["a", "b"];` *(since 0.9.6)*.
 
 ### Constructors
 `JValue(null)`, `JValue(bool)`, `JValue(int)`, `JValue(long)`, `JValue(double)`, `JValue(string)`, `JValue(JObject)`, `JValue(JArray)`, `JValue(std.json.JSONValue)`. `JValue()` (the default) is `null`.
+- `JValue(T[] values)` *(since 0.9.6)*: An array, converting each element: `JValue([1, 2, 3])`, `JValue([[1], [2]])`, `JValue([JValue(1), JValue("a")])`.
+- `JValue(V[string] members)` *(since 0.9.6)*: An object, converting each value: `JValue(["a": 1])`. Associative arrays are unordered, so the members are sorted by key; use `JSOB` to keep a given order.
+- `JObject` and `JArray` built by hand are complete values: `JValue(JArray([JValue(1)]))`, `JValue(JObject([JObject.Pair("a", JValue(1))]))` *(fixed in 0.9.6: they threw "Unterminated array/object")*.
 
 ## Builders (`djson.builder`)
 
@@ -110,7 +115,7 @@ djson is a lazy JSON parser and serializer for the D programming language, in pu
 ## Binding (`djson.binding`)
 
 - `T fromJSON(T)(JValue v)`: Converts to a D type: basic types, `string`, arrays, associative arrays with `string` keys, structs, classes (created with `new T()`), `JValue`, `std.json.JSONValue`.
-- `JValue toJSON(T)(T value)`: The reverse (a `null` class reference gives `null`). Note: on a `JValue`, `x.toJSON()` is the method returning a string; on any other type, UFCS `x.toJSON()` calls this function and returns a `JValue`.
+- `JValue toJSON(T)(T value)`: The reverse (a `null` class reference gives `null`). Fields of type `JValue` or `JValue[]` are kept as they are *(fixed in 0.9.6: `toJSON` of a `JValue[]` or of a struct with a `JValue` field did not compile)*. Note: on a `JValue`, `x.toJSON()` is the method returning a string; on any other type, UFCS `x.toJSON()` calls this function and returns a `JValue`.
 - Fields of structs and classes are converted only if marked:
   - `@JSON` on the struct or class: all its public fields; on a field: that field (also non-public).
   - `@JSON("key")`: another key; `@JSON("/a/b/0")` or `@JSON("a", "b", 0)`: a nested value (written back at the same place by `toJSON`).

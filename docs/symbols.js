@@ -73,6 +73,7 @@ var symbols = [
 {name: 'djson.value.JValue.number', kind: "variabledeclaration", path: './djson/value/JValue.number.html', attributes: []},
 {name: 'djson.value.JValue.obj', kind: "variabledeclaration", path: './djson/value/JValue.obj.html', attributes: []},
 {name: 'djson.value.JValue.opApply', kind: "functiondeclaration", path: './djson/value/JValue.opApply.html', attributes: []},
+{name: 'djson.value.JValue.opDollar', kind: "functiondeclaration", path: './djson/value/JValue.opDollar.html', attributes: []},
 {name: 'djson.value.JValue.opIndex', kind: "functiondeclaration", path: './djson/value/JValue.opIndex.html', attributes: []},
 {name: 'djson.value.JValue.opIndexAssign', kind: "functiondeclaration", path: './djson/value/JValue.opIndexAssign.html', attributes: []},
 {name: 'djson.value.JValue.opOpAssign', kind: "functiondeclaration", path: './djson/value/JValue.opOpAssign.html', attributes: []},

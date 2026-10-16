@@ -1,7 +1,7 @@
 # djson
 
 djson is a lazy JSON parser and serializer for the D programming language, in pure D,
-with no dependencies. Version 0.9.5.
+with no dependencies. Version 0.9.6.
 
 Read the reference before writing djson code. It is two files:
 
@@ -71,7 +71,8 @@ void main()
 - Numbers are stored as `double`. `get!int` / `get!long` truncate (`3.7` → `3`) and
   integers above 2^53 lose precision: read them as strings if they must be exact.
 - `json["key"]` and `json[0]` throw `JSONException` when missing; `getPtr("key")` returns
-  `null` instead.
+  `null` instead. Both take one key, matched literally: `json["/a/b"]` and `getPtr("/a/b")`
+  look for a member named `/a/b`, they do not read a JSON Pointer as `get` and `has` do.
 - `JSONPartialException` and `JSONSyntaxException` derive from `JSONException`: catch the
   specific ones first.
 
@@ -141,6 +142,8 @@ void main()
 | `foreach (el; json["list"]) el = ...` | `foreach (ref el; json["list"]) el = ...` |
 | `struct S { int a; } fromJSON!S(json)` | `@JSON struct S { int a; }` |
 | `json.toString(true)`, `json.toPrettyString` | `json.toJSON(true)` |
+| `json[json.length - 1]` | `json[$ - 1]` |
+| `JSAB("k", v)` for an object | `JSOB("k", v)` (`JSAB` builds arrays) |
 | `json.set(x, "/list/-")` | `json.append(x, "list")` or `json["list"] ~= x` |
 | `json.remove("user", "tags")` | `json["user"].remove("tags")` |
 | `json.select("$.a[?(@.x > 1)]")` | `foreach (ref v; json.select("$.a[*]")) if (v.get!double("x") > 1) ...` |
