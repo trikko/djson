@@ -1,7 +1,7 @@
 # djson
 
 djson is a lazy JSON parser and serializer for the D programming language, in pure D,
-with no dependencies. Version 0.9.8.
+with no dependencies. Version 0.9.9.
 
 Read the reference before writing djson code. It is two files:
 

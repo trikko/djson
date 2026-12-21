@@ -1,6 +1,6 @@
 # djson: lazy JSON for D — full reference
 
-djson is a lazy JSON parser and serializer for the D programming language, in pure D, with no dependencies. This file documents version 0.9.8. It parses only the parts of a document that are read, and also offers an eager parser, JSONPath (RFC 9535) queries, a single-pass callback walker, struct binding, builders, mutation, resumable parsing of truncated input and conversion to and from `std.json`. It passes all 283 tests of the JSONTestSuite.
+djson is a lazy JSON parser and serializer for the D programming language, in pure D, with no dependencies. This file documents version 0.9.9. It parses only the parts of a document that are read, and also offers an eager parser, JSONPath (RFC 9535) queries, a single-pass callback walker, struct binding, builders, mutation, resumable parsing of truncated input and conversion to and from `std.json`. It passes all 283 tests of the JSONTestSuite.
 
 - Repository: <https://github.com/trikko/djson>
 - API reference (HTML): <https://trikko.github.io/djson/djson.html>
