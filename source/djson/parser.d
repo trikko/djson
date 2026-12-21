@@ -333,7 +333,7 @@ package void skipValueImpl(bool swar)(ref string s) @trusted {
             if (end >= s.length) throw new JSONPartialException("Unterminated string");
             s = s[end + 1 .. $];
         } else {
-            consumeStringImpl(s, false); // skips the string safely
+            consumeStringImpl!false(s, false); // skips the string safely
         }
     } else if (c == 't') { // true
         if (s.length < 4) throw new JSONPartialException("Unterminated true");
@@ -374,6 +374,24 @@ pragma(inline, true)
 private ulong swarEq(ulong w, char c) @safe pure nothrow @nogc {
     immutable x = w ^ (swarOnes * c);
     return (x - swarOnes) & ~x & swarHighs;
+}
+
+/++ Index of the first byte from `s[i]` on that needs escaping in JSON output (`"`, `\\` or
+    a control character), or `s.length` if there is none. ++/
+package size_t findEscapeNeeded(string s, size_t i) @trusted pure nothrow @nogc {
+    immutable n = s.length;
+    static if (swarSupported) {
+        import core.bitop : bsf;
+        const p = s.ptr;
+        while (i + 8 <= n) {
+            immutable w = swarLoad(p + i);
+            immutable m = swarEq(w, '"') | swarEq(w, '\\') | ((w - swarOnes * 0x20) & ~w & swarHighs);
+            if (m) return i + (bsf(m) >> 3);
+            i += 8;
+        }
+    }
+    while (i < n && s[i] != '"' && s[i] != '\\' && s[i] >= 0x20) i++;
+    return i;
 }
 
 /++ Index of the closing quote of the string starting at `s[i]` (just after the opening quote),
@@ -483,7 +501,7 @@ private static immutable double[23] exactPowersOf10 = [
 
 /++ Full 64x64 -> 128 bit product, as [low, high]. ++/
 pragma(inline, true)
-private ulong[2] mul128(ulong a, ulong b) @trusted pure nothrow @nogc {
+package ulong[2] mul128(ulong a, ulong b) @trusted pure nothrow @nogc {
     version (LDC) {
         import ldc.llvmasm : __ir_pure;
         return __ir_pure!(`%a = zext i64 %0 to i128
@@ -627,92 +645,137 @@ private double consumeNumber(ref string s) @trusted {
 }
 
 package string consumeString(ref string s) @trusted {
-    return consumeStringImpl(s, true);
+    return consumeStringImpl!swarSupported(s, true);
 }
 
 /++  Helper that reads a string. Mutates s to point past the closing quote.
-     If `extract` is true, allocates and returns the decoded string (or slices).
-     If `extract` is false, just performs skipping. ++/
-private string consumeStringImpl(ref string s, bool extract) @trusted {
+     If `extract` is true, returns the decoded string: a slice of `s` if it has no escapes,
+     a new string otherwise. If `extract` is false, just performs skipping.
+     With `swar` the closing quote is searched eight bytes at a time (see `findStringEndSWAR`);
+     both variants accept and reject exactly the same inputs. ++/
+private string consumeStringImpl(bool swar)(ref string s, bool extract) @trusted {
     size_t i = 0;
-    bool hasEscapes = false;
-    
-    // We scan for the closing quote.
+    size_t firstEscape = size_t.max;
+    immutable n = s.length;
 
-    while(i < s.length) {
-        if (s[i] < 0x20) throw new JSONSyntaxException("Unescaped control character in string");
-        if (s[i] == '\\') {
-            hasEscapes = true;
+    static if (swar) {
+        import core.bitop : bsf;
+        const p = s.ptr;
+        while (true) {
+            ulong m;
+            while (i + 8 <= n) {
+                immutable w = swarLoad(p + i);
+                m = swarEq(w, '"') | swarEq(w, '\\') | ((w - swarOnes * 0x20) & ~w & swarHighs);
+                if (m) break;
+                i += 8;
+            }
+            if (m) {
+                i += bsf(m) >> 3;
+            } else {
+                while (i < n && s[i] != '"' && s[i] != '\\' && s[i] >= 0x20) i++;
+                if (i >= n) break;
+            }
+            immutable c = s[i];
+            if (c == '"') break;
+            if (c != '\\') throw new JSONSyntaxException("Unescaped control character in string");
+            if (firstEscape == size_t.max) firstEscape = i;
             i += 2; // skip escape
-            continue;
         }
-        if (s[i] == '"') {
-            break;
+    } else {
+        while (i < n) {
+            if (s[i] < 0x20) throw new JSONSyntaxException("Unescaped control character in string");
+            if (s[i] == '\\') {
+                if (firstEscape == size_t.max) firstEscape = i;
+                i += 2; // skip escape
+                continue;
+            }
+            if (s[i] == '"') break;
+            i++;
         }
-        i++;
     }
-    if (i >= s.length) throw new JSONPartialException("Unterminated string");
-    
+    if (i >= n) throw new JSONPartialException("Unterminated string");
+
     string rawSlice = s[0..i];
     s = s[i+1..$]; // skip quote
-    
+
     if (!extract) return null;
-    
-    if (!hasEscapes) {
-        return rawSlice; // Zero-allocation slice!
-    }
-    
-    // Need to decode escapes
-    Appender!string app = appender!string();
-    size_t j = 0;
-    while(j < rawSlice.length) {
-        if (rawSlice[j] == '\\') {
-            j++;
-            if (j >= rawSlice.length) throw new JSONSyntaxException("Invalid escape sequence");
-            char ec = rawSlice[j];
-            switch(ec) {
-                case '"': app.put('"'); break;
-                case '\\': app.put('\\'); break;
-                case '/': app.put('/'); break;
-                case 'b': app.put('\b'); break;
-                case 'f': app.put('\f'); break;
-                case 'n': app.put('\n'); break;
-                case 'r': app.put('\r'); break;
-                case 't': app.put('\t'); break;
-                case 'u':
-                    // Just accept u sequences as raw chars for now or decode utf16
-                    // A proper full implementation would decode UTF-16 surrogates to UTF-8
-                    if (j + 4 >= rawSlice.length) throw new JSONSyntaxException("Invalid unicode escape");
-                    uint val = parseHex4(rawSlice[j+1 .. j+5]);
-                    j += 4;
-                    
-                    if (val >= 0xD800 && val <= 0xDBFF) {
-                        // High surrogate, expect low surrogate
-                        if (j + 6 < rawSlice.length && rawSlice[j+1] == '\\' && rawSlice[j+2] == 'u') {
-                            uint val2 = parseHex4(rawSlice[j+3 .. j+7]);
-                            if (val2 >= 0xDC00 && val2 <= 0xDFFF) {
-                                val = 0x10000 + ((val - 0xD800) << 10) + (val2 - 0xDC00);
-                                j += 6;
-                            } else {
-                                throw new JSONSyntaxException("Invalid low surrogate");
-                            }
+    if (firstEscape == size_t.max) return rawSlice; // Zero-allocation slice!
+    return decodeEscapes(rawSlice, firstEscape);
+}
+
+/++ Decodes the escapes of a string body (quotes excluded); `j` is the index of the first `\\`.
+    The result is never longer than the input, so it is written into a single allocation. ++/
+private string decodeEscapes(string raw, size_t j) @trusted {
+    char[] buf = new char[](raw.length);
+    buf[0 .. j] = raw[0 .. j];
+    size_t o = j;
+    immutable n = raw.length;
+    while (j < n) {
+        if (raw[j] != '\\') {
+            // Copy the run up to the next escape in one go
+            size_t k = j + 1;
+            while (k < n && raw[k] != '\\') k++;
+            buf[o .. o + (k - j)] = raw[j .. k];
+            o += k - j;
+            j = k;
+            continue;
+        }
+        j++;
+        if (j >= n) throw new JSONSyntaxException("Invalid escape sequence");
+        char ec = raw[j];
+        switch(ec) {
+            case '"': buf[o++] = '"'; break;
+            case '\\': buf[o++] = '\\'; break;
+            case '/': buf[o++] = '/'; break;
+            case 'b': buf[o++] = '\b'; break;
+            case 'f': buf[o++] = '\f'; break;
+            case 'n': buf[o++] = '\n'; break;
+            case 'r': buf[o++] = '\r'; break;
+            case 't': buf[o++] = '\t'; break;
+            case 'u':
+                if (j + 4 >= n) throw new JSONSyntaxException("Invalid unicode escape");
+                uint val = parseHex4(raw[j+1 .. j+5]);
+                j += 4;
+
+                if (val >= 0xD800 && val <= 0xDBFF) {
+                    // High surrogate, expect low surrogate
+                    if (j + 6 < n && raw[j+1] == '\\' && raw[j+2] == 'u') {
+                        uint val2 = parseHex4(raw[j+3 .. j+7]);
+                        if (val2 >= 0xDC00 && val2 <= 0xDFFF) {
+                            val = 0x10000 + ((val - 0xD800) << 10) + (val2 - 0xDC00);
+                            j += 6;
                         } else {
-                            throw new JSONSyntaxException("Expected low surrogate after high surrogate");
+                            throw new JSONSyntaxException("Invalid low surrogate");
                         }
-                    } else if (val >= 0xDC00 && val <= 0xDFFF) {
-                        throw new JSONSyntaxException("Unexpected low surrogate");
+                    } else {
+                        throw new JSONSyntaxException("Expected low surrogate after high surrogate");
                     }
-                    
-                    app.put(cast(dchar)val);
-                    break;
-                default: throw new JSONSyntaxException("Invalid escape character: " ~ ec);
-            }
-        } else {
-            app.put(rawSlice[j]);
+                } else if (val >= 0xDC00 && val <= 0xDFFF) {
+                    throw new JSONSyntaxException("Unexpected low surrogate");
+                }
+
+                // UTF-8: at most 3 bytes for the 6 of \uXXXX, 4 for the 12 of a surrogate pair
+                if (val < 0x80) {
+                    buf[o++] = cast(char)val;
+                } else if (val < 0x800) {
+                    buf[o++] = cast(char)(0xC0 | (val >> 6));
+                    buf[o++] = cast(char)(0x80 | (val & 0x3F));
+                } else if (val < 0x10000) {
+                    buf[o++] = cast(char)(0xE0 | (val >> 12));
+                    buf[o++] = cast(char)(0x80 | ((val >> 6) & 0x3F));
+                    buf[o++] = cast(char)(0x80 | (val & 0x3F));
+                } else {
+                    buf[o++] = cast(char)(0xF0 | (val >> 18));
+                    buf[o++] = cast(char)(0x80 | ((val >> 12) & 0x3F));
+                    buf[o++] = cast(char)(0x80 | ((val >> 6) & 0x3F));
+                    buf[o++] = cast(char)(0x80 | (val & 0x3F));
+                }
+                break;
+            default: throw new JSONSyntaxException("Invalid escape character: " ~ ec);
         }
         j++;
     }
-    return app.data;
+    return cast(string)buf[0 .. o];
 }
 
 /++ Decodes exactly 4 hex digits of a \u escape. ++/
@@ -735,7 +798,7 @@ JValue parseJSONComplete(string data) @trusted {
     string s = data;
     s = stripJSONWhitespace(s);
     if (s.length == 0) throw new JSONException("Empty JSON input");
-    JValue result = parseValueFull(s);
+    JValue result = parseDocumentFull(s, s.length);
     if (stripJSONWhitespace(s).length > 0) throw new JSONSyntaxException("Unexpected data after end of JSON");
     return result;
 }
@@ -748,6 +811,13 @@ JValue parseJSONComplete(const(char)[] data) @trusted {
 
 /++ Maximum nesting depth accepted by the eager parser (guards against stack overflow). ++/
 enum maxNestingDepth = 1000;
+
+/++ Parses a whole value eagerly, within an arena (see `ArenaScope`). `sizeHint` is the length
+    of its text if known, 0 otherwise. ++/
+package JValue parseDocumentFull(ref string s, size_t sizeHint = 0) @trusted {
+    auto arena = ArenaScope(sizeHint);
+    return parseValueFull(s);
+}
 
 package JValue parseValueFull(ref string s, uint depth = 0) @trusted {
     s = stripJSONWhitespace(s);
@@ -827,13 +897,45 @@ private void popScratch(T)(T[] stack, ref size_t top, size_t base) @trusted {
     top = base;
 }
 
-/++ Per-thread bump allocator for the children arrays of eagerly parsed containers: small arrays
-    are carved out of shared GC chunks, avoiding one GC allocation (and lock) per container.
-    The chunks are plain GC memory, so they live as long as any array sliced from them. ++/
+/++ Bump allocator for the children arrays of eagerly parsed containers: small arrays are carved
+    out of shared GC chunks, avoiding one GC allocation (and lock) per container.
+    The chunks are plain GC memory, so they live as long as any array sliced from them.
+    The arena belongs to a single document: `ArenaScope` starts it and drops the current chunk
+    when the parse ends. A chunk kept across documents would be shared by two trees, and since
+    each tree's root array sits in its last chunk, every discarded document would keep the
+    previous one alive. Outside an `ArenaScope` the arrays are allocated one by one. ++/
 private void[] arenaChunk;
-private size_t arenaUsed;  /// ditto
+private size_t arenaUsed;     /// ditto
+private size_t arenaNextSize; /// ditto: size of the next chunk, 0 if no arena is active
 private enum arenaChunkSize = 64 * 1024;
+private enum arenaMinChunkSize = 1024;
 private enum arenaMaxItemSize = 2 * 1024;
+
+/++ Activates the arena for one parse operation, dropping its last chunk on destruction.
+    Scopes nest: an inner one shares the arena of the outer one. Chunks start small (or sized
+    on `sizeHint`, the length of the text when known) and double up to 64 KB, so that small
+    documents don't allocate a whole chunk. ++/
+package struct ArenaScope {
+    private bool owner;
+
+    @disable this(this);
+
+    this(size_t sizeHint) @trusted nothrow @nogc {
+        if (arenaNextSize != 0) return; // nested: the outer scope owns the arena
+        owner = true;
+        arenaChunk = null;
+        arenaUsed = 0;
+        immutable hint = sizeHint * 4; // the tree takes a few times the size of its text
+        arenaNextSize = hint < arenaMinChunkSize ? arenaMinChunkSize : hint > arenaChunkSize ? arenaChunkSize : hint;
+    }
+
+    ~this() @trusted nothrow @nogc {
+        if (!owner) return;
+        arenaChunk = null;
+        arenaUsed = 0;
+        arenaNextSize = 0;
+    }
+}
 
 private T[] arenaCopy(T)(T[] items) @trusted {
     import core.memory : GC;
@@ -841,12 +943,14 @@ private T[] arenaCopy(T)(T[] items) @trusted {
 
     if (items.length == 0) return null;
     immutable bytes = items.length * T.sizeof;
-    if (bytes > arenaMaxItemSize) return items.dup;
+    if (bytes > arenaMaxItemSize || arenaNextSize == 0) return items.dup;
 
     immutable offset = (arenaUsed + 15) & ~cast(size_t)15;
     if (offset + bytes > arenaChunk.length) {
-        arenaChunk = GC.calloc(arenaChunkSize)[0 .. arenaChunkSize];
+        immutable size = bytes > arenaNextSize ? bytes : arenaNextSize;
+        arenaChunk = GC.calloc(size)[0 .. size];
         arenaUsed = 0;
+        if (arenaNextSize < arenaChunkSize) arenaNextSize *= 2;
         return arenaCopy(items);
     }
     arenaUsed = offset + bytes;
@@ -942,4 +1046,47 @@ private JValue parseArrayFull(ref string s, uint depth) @trusted {
     v.arr.elements = arenaCopy(valueScratch[base .. valueTop]);
     popScratch(valueScratch, valueTop, base);
     return v;
+}
+
+// The SWAR and byte-by-byte string scanners agree on every input, and decoding is exact
+unittest {
+    import std.random : Random, uniform;
+
+    // Result of reading a string body: the decoded value and what follows, or the exception class
+    static string outcome(bool swar)(string body) {
+        string s = body;
+        try {
+            auto v = consumeStringImpl!swar(s, true);
+            return "ok:" ~ v ~ "|" ~ s;
+        } catch (JSONPartialException e) {
+            return "partial";
+        } catch (JSONSyntaxException e) {
+            return "syntax";
+        }
+    }
+
+    static immutable string[] pieces = ["a", "b", "xyz", "é", "€", "😀", `"`, `\`, `\"`, `\\`, `\/`, `\n`,
+        `\t`, `\b`, `\f`, `\r`, `A`, `é`, `€`, `😀`, `\uD83D`, `\uDE00`, `\u12`,
+        `\x`, "\x01", "\x1f", " ", "0123456789abcdef"];
+    auto rng = Random(42);
+    foreach (_; 0 .. 20_000) {
+        string body;
+        foreach (k; 0 .. uniform(0, 12, rng)) body ~= pieces[uniform(0, pieces.length, rng)];
+        if (uniform(0, 4, rng) != 0) body ~= `"` ~ "tail";
+        assert(outcome!true(body) == outcome!false(body), body);
+    }
+
+    static string decode(string body) { string s = body ~ `"`; return consumeStringImpl!swarSupported(s, true); }
+    assert(decode(`plain text longer than eight bytes`) == "plain text longer than eight bytes");
+    assert(decode(`0123456789\n0123456789`) == "0123456789\n0123456789");
+    assert(decode(`\"\\\/\b\f\n\r\t`) == "\"\\/\b\f\n\r\t");
+    assert(decode(`AAé€😀Z`) == "AAé€😀Z");
+    assert(decode(`long prefix before the escape ... é and a long suffix after it`)
+        == "long prefix before the escape ... é and a long suffix after it");
+    foreach (bad; [`\uD83D`, `\uD83Dx`, `\uDE00`, `\uD83DA`, `\q`, `\u12G4`, `\u12`])
+        assertThrown!JSONSyntaxException(decode(bad), bad);
+    string unterminated = "0123456789abcdef";
+    assertThrown!JSONPartialException(consumeString(unterminated));
+    string control = "0123456789\x01abcdef\"";
+    assertThrown!JSONSyntaxException(consumeString(control));
 }

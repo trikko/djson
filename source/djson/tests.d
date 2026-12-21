@@ -1657,3 +1657,185 @@ unittest {
     assert(signbit(JValue(-0.0).toStdJSON().floating));
     assert(signbit(JValue(JValue(-0.0).toStdJSON()).get!double));
 }
+
+// The eager parser's arena belongs to one document: a discarded tree must not be kept alive
+// by the next one (each document used to start in the last chunk of the previous one)
+unittest {
+    import core.memory : GC;
+    enum doc = `{"x": [1, 2], "y": [3], "z": {"k": [4, 5, 6]}}`;
+    void check(JValue a, JValue b) {
+        auto rootA = GC.addrOf(a.obj.pairs.ptr);
+        assert(rootA !is null);
+        foreach (p; [b["x"].arr.elements.ptr, b["y"].arr.elements.ptr, cast(JValue*)b["z"].obj.pairs.ptr, b["z"]["k"].arr.elements.ptr])
+            assert(GC.addrOf(p) !is rootA);
+        // Containers of the same document still share the arena
+        assert(GC.addrOf(b["x"].arr.elements.ptr) is GC.addrOf(b["y"].arr.elements.ptr));
+    }
+    check(parseJSONComplete(doc), parseJSONComplete(doc));
+    auto a = parseJSON(doc); a.parseAll();
+    auto b = parseJSON(doc); b.parseAll();
+    check(a, b);
+    check(a, parseJSONComplete(doc));
+
+    // A partially navigated document: parseAll parses each remaining child eagerly
+    auto c = parseJSON(`{"a": {"b": [1, 2]}, "c": [[3], [4]], "d": "e"}`);
+    assert(c["a"].length == 1);
+    c.parseAll();
+    assert(c.toJSON() == `{"a":{"b":[1,2]},"c":[[3],[4]],"d":"e"}`);
+    auto d = parseJSONComplete(`[[7], [8]]`);
+    assert(GC.addrOf(d.arr.elements.ptr) !is GC.addrOf(c["c"].arr.elements.ptr));
+
+    // Failed parses leave no arena behind
+    assertThrown!JSONException(parseJSONComplete(`{"x": [1, 2], "y": [`));
+    auto e = parseJSONComplete(doc);
+    auto f = parseJSONComplete(doc);
+    check(e, f);
+}
+
+// Repeated eager parses do not accumulate memory
+unittest {
+    import core.memory : GC;
+    import std.array : replicate;
+    string doc = "[" ~ `{"a": [1, 2, 3], "b": {"c": [4, 5]}},`.replicate(2000) ~ `{}]`;
+    size_t[] used;
+    foreach (i; 0 .. 12) {
+        () { auto j = parseJSONComplete(doc); assert(j.length == 2001); }();
+        () { ubyte[4096] junk; junk[] = 0; }(); // overwrite stale stack slots
+        GC.collect();
+        used ~= GC.stats.usedSize;
+    }
+    // Leaked trees would add ~1 MB per iteration
+    assert(used[$ - 1] < used[2] + 2 * doc.length, "eager parse retains memory");
+}
+
+// Array indices in paths: digits only, within size_t, never parsed by throwing
+unittest {
+    size_t idx;
+    assert(parseIndex("0", idx) && idx == 0);
+    assert(parseIndex("007", idx) && idx == 7);
+    assert(parseIndex("18446744073709551615", idx) && idx == size_t.max);
+    foreach (bad; ["", "+1", "-0", " 1", "1 ", "1a", "18446744073709551616", "99999999999999999999999"])
+        assert(!parseIndex(bad, idx), bad);
+
+    // JSON Pointer set/append: numeric tokens build arrays under null nodes, others objects
+    JValue v;
+    v.set(42, "/x/y/z");
+    assert(v.toJSON() == `{"x":{"y":{"z":42}}}`);
+    JValue w;
+    w.set(1, "/a/0/b");
+    assert(w.toJSON() == `{"a":[{"b":1}]}`);
+    w.set(2, "/a/1");
+    assert(w.toJSON() == `{"a":[{"b":1},2]}`);
+    assertThrown!JSONException(w.set(3, "/a/x/y"));
+    JValue big;
+    big.set(5, "/k/18446744073709551616"); // too large for an index: an object key
+    assert(big.get!int("k", "18446744073709551616") == 5);
+    JValue a;
+    a.append(1, "/p/q");
+    a.append(2, "/p/q");
+    assert(a.toJSON() == `{"p":{"q":[1,2]}}`);
+    JValue b;
+    b.append("x", "/list/0");
+    assert(b.toJSON() == `{"list":[["x"]]}` || b.toJSON() == `{"list":["x"]}`);
+    assertThrown!JSONException(b.append(1, "/list/name"));
+}
+
+// Struct binding: numeric JSON names are indices only under arrays or new nodes
+unittest {
+    @JSON struct Inner { int a; }
+    @JSON struct Outer { string name; Inner inner; @JSON("/list/1") int second; }
+    auto j = toJSON(Outer("n", Inner(3), 7));
+    assert(j.get!string("name") == "n");
+    assert(j.get!int("inner", "a") == 3);
+    assert(j.get!int("list", 1) == 7);
+    auto back = fromJSON!Outer(j);
+    assert(back.name == "n" && back.inner.a == 3 && back.second == 7);
+}
+
+// Serialization of integers, escapes and indentation
+unittest {
+    import std.conv : to;
+    import std.format : format;
+    import std.random : Random, uniform;
+    import std.array : replicate;
+
+    foreach (long v; [0L, 1, -1, 9, 10, -10, 99, 100, -100, 101, 999, 1000, 12_345, -987_654_321,
+            4_294_967_296, 1_000_000_000_000_000, 9_007_199_254_740_993, -9_000_000_000_000_000_000,
+            9_000_000_000_000_000_000])
+        assert(JValue(v).toJSON() == (cast(long)cast(double)v).to!string, v.to!string);
+
+    // Reference escaper: every byte below 0x20, '"' and '\' escaped, the rest copied
+    static string reference(string s) {
+        string r;
+        foreach (char c; s) {
+            switch (c) {
+                case '"': r ~= `\"`; break;
+                case '\\': r ~= `\\`; break;
+                case '\b': r ~= `\b`; break;
+                case '\f': r ~= `\f`; break;
+                case '\n': r ~= `\n`; break;
+                case '\r': r ~= `\r`; break;
+                case '\t': r ~= `\t`; break;
+                default: r ~= c < 0x20 ? format(`\u%04X`, cast(uint)c) : [c];
+            }
+        }
+        return r;
+    }
+    static immutable string[] pieces = ["a", "bcdefgh", "é", "😀", `"`, `\`, "\n", "\t", "\x00", "\x01",
+        "\x1f", "\x7f", " ", "0123456789abcdef"];
+    auto rng = Random(7);
+    foreach (_; 0 .. 5000) {
+        string s;
+        foreach (k; 0 .. uniform(0, 10, rng)) s ~= pieces[uniform(0, pieces.length, rng)];
+        assert(JValue(s).toJSON() == `"` ~ reference(s) ~ `"`, s);
+        // Keys use the same escaper, and the text parses back to the same string
+        auto obj = JValue([s: 1]);
+        assert(obj.toJSON() == `{"` ~ reference(s) ~ `":1}`);
+        assert(parseJSONComplete(JValue(s).toJSON()).get!string == s);
+    }
+
+    // Indentation deeper than the cached run of spaces
+    string deep = "1";
+    foreach (_; 0 .. 20) deep = "[" ~ deep ~ "]";
+    string pretty = parseJSON(deep).toJSON(true);
+    string expected = "1";
+    foreach_reverse (level; 0 .. 20)
+        expected = "[\n" ~ "    ".replicate(level + 1) ~ expected ~ "\n" ~ "    ".replicate(level) ~ "]";
+    assert(pretty == expected);
+}
+
+// Descendant queries give the same nodes and paths on lazy, eager and partly navigated documents
+unittest {
+    enum doc = `{"a": {"id": 1, "b": [{"id": 2}, {"c": {"id": 3}}, [4, {"id": 5}]]}, "id": 6, "d": [[[{"id": 7}]]]}`;
+    string[] expected;
+    doc.walkJSON!("$..id", (JValue v, const(PathItem)[] p) { expected ~= pathToString(p) ~ "=" ~ v.toJSON(); });
+    assert(expected.length == 6);
+
+    static string[] collect(ref JValue root) {
+        import std.algorithm : sort;
+        string[] r;
+        auto res = root.select("$..id");
+        assert(res.isComplete);
+        foreach (const(PathItem)[] p, ref v; res) r ~= pathToString(p) ~ "=" ~ v.toJSON();
+        return r;
+    }
+    import std.algorithm : sort;
+    import std.array : array;
+    static import std.conv;
+    auto sortedExpected = expected.dup.sort.array;
+
+    auto lazyDoc = parseJSON(doc);
+    auto eagerDoc = parseJSONComplete(doc);
+    auto partial = parseJSON(doc);
+    assert(partial["a"]["b"][1].length == 1); // partly parsed before the query
+    foreach (d; [&lazyDoc, &eagerDoc, &partial]) {
+        auto got = collect(*d);
+        assert(got.dup.sort.array == sortedExpected, std.conv.to!string(got));
+        // RFC 9535 order: a node before its descendants, children in document order
+        assert(got[0] == "$['id']=6" || got[0] == "$['a']['id']=1", got[0]);
+    }
+    // Nested descendant segments and results that are themselves containers
+    assert(parseJSON(doc).select("$..b..id").length == 3);
+    assert(parseJSON(doc).select("$.a..b[*]").length == 3);
+    assert(parseJSON(doc).select("$..*").length == parseJSONComplete(doc).select("$..*").length);
+}

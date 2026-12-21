@@ -8,5 +8,5 @@
 	"name": "djson",
 	"targetType": "library",
 	"-ddoxTool": "scod",
-	"-ddoxFilterArgs": ["--min-protection=Protected", "--only-documented", "--ex", "djson.tests", "--ex", "djson.pow5"]
+	"-ddoxFilterArgs": ["--min-protection=Protected", "--only-documented", "--ex", "djson.tests", "--ex", "djson.pow5", "--ex", "djson.pow10", "--ex", "djson.dtoa"]
 }

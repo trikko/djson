@@ -517,7 +517,7 @@ package JSONPathResult selectCompiled(JValue* root, const(Segment)[] segments) {
     foreach (ref seg; segments) {
         q.output = null;
         foreach (ref node; nodes) {
-            if (seg.descendant) selectDescendants(q, node, seg.selectors, 0);
+            if (seg.descendant) selectDescendants(q, node, seg.selectors);
             else applySelectors(q, node, seg.selectors);
         }
         nodes = q.output;
@@ -527,6 +527,10 @@ package JSONPathResult selectCompiled(JValue* root, const(Segment)[] segments) {
     JSONPathResult result;
     result.root = root;
     result.complete = q.complete;
+    size_t total;
+    foreach (ref node; nodes) total += node.positions.length;
+    result.positions.reserve(total);
+    result.ends.reserve(nodes.length);
     foreach (ref node; nodes) {
         result.positions ~= node.positions;
         result.ends ~= result.positions.length;
@@ -534,16 +538,32 @@ package JSONPathResult selectCompiled(JValue* root, const(Segment)[] segments) {
     return result;
 }
 
-private void selectDescendants(ref Query q, ref Node node, const(Selector)[] selectors, uint depth) {
+private void selectDescendants(ref Query q, ref Node node, const(Selector)[] selectors) {
+    // Every node below is visited: parsing the subtree in one eager pass is much cheaper than
+    // parsing it lazily, which skips each container once per level above it. On truncated
+    // input the lazy parser takes over and collects the nodes received so far.
+    try node.value.parseAll();
+    catch (JSONPartialException e) {}
+
+    size_t[] stack = node.positions.dup;
+    descend(q, node.value, stack, selectors, 0);
+}
+
+/++ Applies `selectors` to `v` and to all its descendants. `stack` holds the positions of `v`
+    and is shared by the whole visit: only the matches get their own copy (see `childNode`). ++/
+private void descend(ref Query q, JValue* v, ref size_t[] stack, const(Selector)[] selectors, uint depth) {
     if (depth >= maxNestingDepth) throw new JSONSyntaxException("Nesting too deep");
+    auto node = Node(v, stack);
     applySelectors(q, node, selectors);
 
-    JValue* v = node.value;
     parseChildren(q, v); // a truncated container still exposes the children received so far
     size_t count = v.type == JType.Object ? v.obj.pairs.length : v.type == JType.Array ? v.arr.elements.length : 0;
     foreach (p; 0 .. count) {
-        Node child = childNode(node, p);
-        selectDescendants(q, child, selectors, depth + 1);
+        JValue* child = v.type == JType.Object ? &v.obj.pairs[p].value : &v.arr.elements[p];
+        stack ~= p;
+        descend(q, child, stack, selectors, depth + 1);
+        stack = stack[0 .. $ - 1];
+        () @trusted { stack.assumeSafeAppend(); }(); // nothing else refers to the dropped slot
     }
 }
 
@@ -680,5 +700,5 @@ private bool parseChildren(ref Query q, JValue* v) {
 private Node childNode(ref Node node, size_t p) {
     JValue* v = node.value;
     JValue* child = v.type == JType.Object ? &v.obj.pairs[p].value : &v.arr.elements[p];
-    return Node(child, node.positions ~ p);
+    return Node(child, node.positions ~ p); // always a new array: `node.positions` may be a shared stack
 }

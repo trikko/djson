@@ -362,10 +362,16 @@ struct JValue {
     /++  Recursively evaluates all nested nodes.
          After this call, the entire structure is fully parsed and no longer lazy. ++/
     void parseAll() {
+        // One arena for the whole call, shared by the children parsed eagerly below
+        auto arena = djson.parser.ArenaScope(0);
+        parseAllImpl();
+    }
+
+    private void parseAllImpl() {
         if (type == JType.Unparsed) {
             // Eager one-pass parsing: avoids the lazy skip+re-parse double work
             string s = unparsed.raw;
-            auto result = djson.parser.parseValueFull(s);
+            auto result = djson.parser.parseDocumentFull(s);
             // Keep what follows the value, so trailingData() still works on the root
             if (result.type == JType.Object) result.obj.unparsedData = s;
             else if (result.type == JType.Array) result.arr.unparsedData = s;
@@ -379,14 +385,14 @@ struct JValue {
                 djson.parser.parseNextPair(&this);
             }
             foreach(ref p; obj.pairs) {
-                p.value.parseAll();
+                p.value.parseAllImpl();
             }
         } else if (type == JType.Array) {
             while(!arr.isFullyParsed) {
                 djson.parser.parseNextElement(&this);
             }
             foreach(ref el; arr.elements) {
-                el.parseAll();
+                el.parseAllImpl();
             }
         }
     }
@@ -805,14 +811,6 @@ struct JValue {
         return argsPath(args);
     }
 
-    /++ Parses an array index from a path token, returning false if it is not a valid number. ++/
-    private static bool parseIndex(string s, out size_t idx) {
-        if (s.length == 0) return false;
-        foreach(c; s) if (c < '0' || c > '9') return false;
-        try { idx = to!size_t(s); } catch (Exception) { return false; }
-        return true;
-    }
-
 
     /++  Traverse a JValue following a runtime array of JSONKeySegment (from djson.binding).
          Returns null if any segment is not found. Used internally by the binding system. ++/
@@ -826,12 +824,7 @@ struct JValue {
             } else {
                 if (current.type == JType.Array) {
                     size_t idx;
-                    try {
-                        import std.conv : to;
-                        idx = to!size_t(seg.key);
-                    } catch (Exception) {
-                        return null; // Not a valid index for an array
-                    }
+                    if (!parseIndex(seg.key, idx)) return null; // Not a valid index for an array
                     current = current.getPtr(idx);
                 } else {
                     current = current.getPtr(seg.key);
@@ -902,14 +895,8 @@ struct JValue {
             if (i == parts.length - 1) {
                 current.evaluateSelf();
                 if (current.type == JType.Array || current.type == JType.Null) {
-                    bool isNum = false;
                     size_t idx;
-                    try {
-                        import std.conv : to;
-                        idx = to!size_t(part);
-                        isNum = true;
-                    } catch (Exception e) {}
-                    if (isNum) {
+                    if (parseIndex(part, idx)) {
                         (*current)[idx] = value; // forces array if null
                         return;
                     }
@@ -919,9 +906,9 @@ struct JValue {
                 current.evaluateSelf();
                 
                 if (current.type == JType.Null) {
-                    bool isNextNum = false;
-                    try { import std.conv : to; to!size_t(decodePointerToken(parts[i+1])); isNextNum = true; } catch(Exception e) {}
-                    if (isNextNum) {
+                    // As for the last segment, the token itself decides: an index creates an array
+                    size_t unused;
+                    if (parseIndex(part, unused)) {
                         current.becomeArray();
                     } else {
                         current.becomeObject();
@@ -940,11 +927,8 @@ struct JValue {
                     }
                 } else if (current.type == JType.Array) {
                     size_t idx;
-                    try {
-                        idx = to!size_t(part);
-                    } catch (Exception e) {
+                    if (!parseIndex(part, idx))
                         throw new JSONException("Expected numeric index for array: " ~ pointerPath(parts[0 .. i + 1]));
-                    }
                     while(!current.arr.isFullyParsed && current.arr.elements.length <= idx) djson.parser.parseNextElement(current);
                     if (current.arr.elements.length <= idx) current.arr.elements.length = idx + 1;
                     current = &current.arr.elements[idx];
@@ -995,9 +979,8 @@ struct JValue {
             string part = decodePointerToken(parts[i]);
             bool isLast = (i == parts.length - 1);
 
-            bool isNum = false;
             size_t idx;
-            try { idx = to!size_t(part); isNum = true; } catch(Exception e) {}
+            immutable isNum = parseIndex(part, idx);
 
             current.evaluateSelf();
             if (current.type == JType.Array) {
@@ -1179,32 +1162,47 @@ struct JValue {
     }
 }
 
+/++ Parses an array index from a path token: decimal digits only, within `size_t`.
+    Returns false (without throwing) if the token is not a valid index. ++/
+package bool parseIndex(string s, out size_t idx) @safe pure nothrow @nogc {
+    import core.checkedint : addu, mulu;
+    if (s.length == 0) return false;
+    bool overflow;
+    size_t v;
+    foreach (c; s) {
+        if (c < '0' || c > '9') return false;
+        v = addu(mulu(v, 10, overflow), c - '0', overflow);
+    }
+    if (overflow) return false;
+    idx = v;
+    return true;
+}
+
 private void writeEscaped(ref Appender!string app, string s) pure @safe {
     // Only ASCII characters need escaping: copy everything else in runs, without decoding UTF-8
+    static immutable char[16] hex = "0123456789ABCDEF";
     size_t start = 0;
-    foreach(i, char c; s) {
-        string esc;
-        switch(c) {
-            case '"': esc = "\\\""; break;
-            case '\\': esc = "\\\\"; break;
-            case '\b': esc = "\\b"; break;
-            case '\f': esc = "\\f"; break;
-            case '\n': esc = "\\n"; break;
-            case '\r': esc = "\\r"; break;
-            case '\t': esc = "\\t"; break;
-            default:
-                if (c >= 0x20) continue;
-        }
+    while (true) {
+        immutable i = findEscapeNeeded(s, start);
         app.put(s[start .. i]);
-        if (esc) {
-            app.put(esc);
-        } else {
-            import std.format : formattedWrite;
-            formattedWrite(app, "\\u%04X", cast(uint)c);
+        if (i == s.length) return;
+        immutable char c = s[i];
+        switch(c) {
+            case '"': app.put(`\"`); break;
+            case '\\': app.put(`\\`); break;
+            case '\b': app.put(`\b`); break;
+            case '\f': app.put(`\f`); break;
+            case '\n': app.put(`\n`); break;
+            case '\r': app.put(`\r`); break;
+            case '\t': app.put(`\t`); break;
+            default:
+                char[6] u = `\u00`;
+                u[4] = hex[c >> 4];
+                u[5] = hex[c & 0xF];
+                app.put(u[]);
         }
         start = i + 1;
     }
-    app.put(s[start .. $]);
 }
 
 /++ True if `d` holds an integer that fits in a long. ++/
@@ -1212,25 +1210,52 @@ private bool fitsInLong(double d) pure nothrow @nogc @safe {
     return d >= -9.2e18 && d <= 9.2e18 && cast(long)d == d;
 }
 
-/++ Writes a number using the shortest of %.15g / %.17g that round-trips exactly.
+/++ Writes a number with the shortest digits that round-trip exactly (see `djson.dtoa`).
     NaN and infinity have no JSON representation and are written as null. ++/
 private void writeNumber(ref Appender!string app, double d) @safe {
-    import std.format : formattedWrite, sformat;
     import std.math : isNaN, isInfinity, signbit;
+    import djson.dtoa : formatDouble;
     if (d.isNaN || d.isInfinity) {
         app.put("null");
     } else if (d == 0 && signbit(d)) {
         app.put("-0");
     } else if (fitsInLong(d)) {
-        formattedWrite(app, "%d", cast(long)d);
+        writeInteger(app, cast(long)d);
     } else {
         char[32] buf;
-        auto str = sformat(buf[], "%.15g", d);
-        if (to!double(str) != d) str = sformat(buf[], "%.17g", d);
-        app.put(str);
+        app.put(formatDouble(d, buf));
     }
 }
 
+/++ Writes a long in decimal, two digits at a time. ++/
+private void writeInteger(ref Appender!string app, long v) pure nothrow @safe {
+    static immutable char[200] pairs = () {
+        char[200] t;
+        foreach (k; 0 .. 100) { t[2 * k] = cast(char)('0' + k / 10); t[2 * k + 1] = cast(char)('0' + k % 10); }
+        return t;
+    }();
+    char[20] buf;
+    size_t i = buf.length;
+    ulong u = v < 0 ? -cast(ulong)v : v; // also right for long.min
+    while (u >= 100) {
+        immutable r = cast(size_t)(u % 100) * 2;
+        u /= 100;
+        buf[--i] = pairs[r + 1];
+        buf[--i] = pairs[r];
+    }
+    if (u >= 10) {
+        buf[--i] = pairs[u * 2 + 1];
+        buf[--i] = pairs[u * 2];
+    } else {
+        buf[--i] = cast(char)('0' + u);
+    }
+    if (v < 0) app.put('-');
+    app.put(buf[i .. $]);
+}
+
 private void emitIndent(ref Appender!string app, uint levels) pure @safe {
-    for(uint i=0; i<levels; i++) app.put("    ");
+    static immutable string spaces = "                                                                ";
+    size_t n = cast(size_t)levels * 4;
+    while (n > spaces.length) { app.put(spaces); n -= spaces.length; }
+    app.put(spaces[0 .. n]);
 }

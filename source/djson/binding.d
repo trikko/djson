@@ -186,6 +186,7 @@ JValue toJSON(T)(T value) {
         return JValue(value);
     } else static if (isArray!T) {
         JArray arr;
+        arr.elements.reserve(value.length);
         foreach(ref el; value) {
             arr.elements ~= toJSON(el);
         }
@@ -193,6 +194,7 @@ JValue toJSON(T)(T value) {
         return JValue(arr);
     } else static if (isAssociativeArray!T) {
         JObject obj;
+        obj.pairs.reserve(value.length);
         foreach(string key, ref val; value) {
             obj.pairs ~= JObject.Pair(key, toJSON(val));
         }
@@ -239,10 +241,7 @@ private void setBySegments(ref JValue root, const(JSONKeySegment)[] segs, JValue
         size_t idx = seg.index;
         bool useIndex = seg.isIndex;
         if (!useIndex && (current.type == JType.Array || current.type == JType.Null)) {
-            try {
-                idx = to!size_t(seg.key);
-                useIndex = true;
-            } catch (Exception) {}
+            useIndex = parseIndex(seg.key, idx);
         }
 
         if (i == segs.length - 1) {
