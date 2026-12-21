@@ -145,9 +145,13 @@ struct JArray {
      Uses a union to store different types efficiently and supports lazy evaluation. ++/
 struct JValue {
     JType type = JType.Null; /++ Current type of the node ++/
+    package bool hasInteger; // JType.Number holding an exact 64-bit integer in `integer` (see isInteger)
     union {
         bool boolean;        /++ Value if type is JType.Bool ++/
-        double number;       /++ Value if type is JType.Number ++/
+        struct {
+            double number;   /++ Value if type is JType.Number (always set, also for integers) ++/
+            package long integer; // exact value when hasInteger
+        }
         string str;          /++ Value if type is JType.String ++/
         JObject obj;         /++ Container if type is JType.Object ++/
         JArray arr;          /++ Container if type is JType.Array ++/
@@ -165,13 +169,21 @@ struct JValue {
     /++ Construct a JSON null value. ++/
     this(typeof(null)) pure @safe { type = JType.Null; }
     /++ Construct a JSON boolean value. ++/
-    this(bool b) pure @safe { type = JType.Bool; boolean = b; }
-    /++ Construct a JSON numeric value. ++/
-    this(double d) pure @safe { type = JType.Number; number = d; }
-    /++ Construct a JSON numeric value from long. ++/
-    this(long d) pure @safe { type = JType.Number; number = cast(double)d; }
-    /++ Construct a JSON numeric value from int. ++/
-    this(int d) pure @safe { type = JType.Number; number = cast(double)d; }
+    this(T)(T b) pure @safe if (is(Unqual!T == bool)) { type = JType.Bool; boolean = b; } // template: `JValue(1)` must not pick it
+    /++ Construct a JSON numeric value. Integers (`int`, `long`, `uint`, `ubyte`, ...) are kept exact
+        (see `isInteger`), except `ulong` values above `long.max`, which become a `double`. A
+        template, so that every numeric type picks it exactly instead of an ambiguous conversion. ++/
+    this(T)(T d) pure @safe if (isNumeric!T) {
+        type = JType.Number;
+        number = cast(double)d;
+        static if (isIntegral!T) {
+            static if (isUnsigned!T && T.sizeof == 8) {
+                if (d > long.max) return;
+            }
+            integer = cast(long)d;
+            hasInteger = true;
+        }
+    }
     /++ Construct a JSON string value. ++/
     this(T)(T s) pure @safe if (is(Unqual!T == string)) { type = JType.String; str = s; } // template: an int[] literal must not match it
     /++ Construct a JSON object. ++/
@@ -204,8 +216,8 @@ struct JValue {
         switch (v.type) {
             case JSONType.true_: this = JValue(true); break;
             case JSONType.false_: this = JValue(false); break;
-            case JSONType.integer: this = JValue(cast(double)v.integer); break;
-            case JSONType.uinteger: this = JValue(cast(double)v.uinteger); break;
+            case JSONType.integer: this = JValue(v.integer); break;
+            case JSONType.uinteger: this = JValue(v.uinteger); break;
             case JSONType.float_: this = JValue(v.floating); break;
             case JSONType.string: this = JValue(v.str); break;
             case JSONType.object:
@@ -308,6 +320,20 @@ struct JValue {
     @property bool isNumber() {
         evaluateSelf();
         return type == JType.Number;
+    }
+
+    /++ Returns true if this value is a number stored as an exact 64-bit integer: an integer literal
+        (no fraction, no exponent) between `long.min` and `long.max`, or a value built from a D
+        integer. `get!long` then returns it exactly and `toJSON` writes every digit, also beyond
+        2^53; `get!double` and `number` give the nearest `double`. *(since 0.9.8)* ++/
+    @property bool isInteger() {
+        evaluateSelf();
+        return exactInteger;
+    }
+
+    // isInteger without evaluating; a stale flag (raw `number` written by hand) is ignored
+    package bool exactInteger() const @trusted pure nothrow @nogc {
+        return type == JType.Number && hasInteger && cast(double)integer == number;
     }
 
     /++ Returns true if this value represents JSON bool. ++/
@@ -606,6 +632,9 @@ struct JValue {
         } else static if (is(T == bool)) {
             if (type != JType.Bool) throw new JSONException("Expected Bool, got " ~ type.to!string );
             return boolean;
+        } else static if (isIntegral!T) {
+            if (type != JType.Number) throw new JSONException("Expected Number got " ~ type.to!string );
+            return exactInteger ? cast(T)integer : cast(T)number;
         } else static if (is(T : double) || is(T : long)) {
             if (type != JType.Number) throw new JSONException("Expected Number got " ~ type.to!string );
             return cast(T)number;
@@ -1089,7 +1118,7 @@ struct JValue {
         switch(type) {
             case JType.Null: app.put("null"); break;
             case JType.Bool: app.put(boolean ? "true" : "false"); break;
-            case JType.Number: writeNumber(app, number); break;
+            case JType.Number: if (exactInteger) writeInteger(app, integer); else writeNumber(app, number); break;
             case JType.String:
                 app.put('"');
                 writeEscaped(app, str);
@@ -1137,9 +1166,8 @@ struct JValue {
             case JType.Null: jv = JSONValue(null); break;
             case JType.Bool: jv = JSONValue(boolean); break;
             case JType.Number: 
-                import std.math : signbit;
-                if (fitsInLong(number) && !(number == 0 && signbit(number))) jv = JSONValue(cast(long)number);
-                else jv = JSONValue(number); 
+                if (exactInteger) jv = JSONValue(integer);
+                else jv = JSONValue(number);
                 break;
             case JType.String: jv = JSONValue(str); break;
             case JType.Object:
@@ -1206,21 +1234,16 @@ private void writeEscaped(ref Appender!string app, string s) pure @safe {
 }
 
 /++ True if `d` holds an integer that fits in a long. ++/
-private bool fitsInLong(double d) pure nothrow @nogc @safe {
-    return d >= -9.2e18 && d <= 9.2e18 && cast(long)d == d;
-}
-
-/++ Writes a number with the shortest digits that round-trip exactly (see `djson.dtoa`).
+/++ Writes a non-integer number with the shortest digits that round-trip exactly (see
+    `djson.dtoa`), always in a form that reads back as a double: `3.0`, `-0.0`, `1e21`.
     NaN and infinity have no JSON representation and are written as null. ++/
 private void writeNumber(ref Appender!string app, double d) @safe {
     import std.math : isNaN, isInfinity, signbit;
     import djson.dtoa : formatDouble;
     if (d.isNaN || d.isInfinity) {
         app.put("null");
-    } else if (d == 0 && signbit(d)) {
-        app.put("-0");
-    } else if (fitsInLong(d)) {
-        writeInteger(app, cast(long)d);
+    } else if (d == 0) {
+        app.put(signbit(d) ? "-0.0" : "0.0");
     } else {
         char[32] buf;
         app.put(formatDouble(d, buf));

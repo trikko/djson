@@ -105,9 +105,10 @@ package Decimal toDecimal(double v) @trusted pure nothrow @nogc {
     return Decimal(s + (roundUp ? 1 : 0), k);
 }
 
-/++ Writes a finite, nonzero double into `buf` and returns the text, in the style of `%.17g`
-    but with the shortest digits that round-trip: fixed notation for decimal exponents from
-    -4 to 16, scientific otherwise (`1.5e-07`, `1e+21`). ++/
+/++ Writes a finite, nonzero double into `buf` and returns the text with the shortest digits
+    that round-trip: fixed notation for decimal exponents from -4 to 16, scientific otherwise,
+    with the exponent written in full and no `+` (`1.5e-7`, `1e21`). The text always reads back
+    as a non-integer: integral values in fixed notation get `.0` (`3.0`). ++/
 package char[] formatDouble(double d, return ref char[32] buf) @safe pure nothrow @nogc {
     size_t o = 0;
     if (d < 0) {
@@ -135,16 +136,18 @@ package char[] formatDouble(double d, return ref char[32] buf) @safe pure nothro
             o += n - 1;
         }
         buf[o++] = 'e';
-        buf[o++] = x < 0 ? '-' : '+';
+        if (x < 0) buf[o++] = '-';
         immutable ax = x < 0 ? -x : x;
         if (ax >= 100) buf[o++] = cast(char)('0' + ax / 100);
-        buf[o++] = cast(char)('0' + ax / 10 % 10);
+        if (ax >= 10) buf[o++] = cast(char)('0' + ax / 10 % 10);
         buf[o++] = cast(char)('0' + ax % 10);
     } else if (x >= 0) {
         if (n <= x + 1) {
             buf[o .. o + n] = digits[];
             o += n;
             foreach (_; 0 .. x + 1 - n) buf[o++] = '0';
+            buf[o++] = '.';
+            buf[o++] = '0';
         } else {
             buf[o .. o + x + 1] = digits[0 .. x + 1];
             o += x + 1;
@@ -256,17 +259,19 @@ unittest {
     assert(fmt(-0.30000000000000004) == "-0.30000000000000004");
     assert(fmt(123.456) == "123.456");
     assert(fmt(0.0001) == "0.0001");
-    assert(fmt(1.5e-5) == "1.5e-05");
-    assert(fmt(1e21) == "1e+21");
-    assert(fmt(1.25e100) == "1.25e+100");
+    assert(fmt(1.5e-5) == "1.5e-5");
+    assert(fmt(1e21) == "1e21");
+    assert(fmt(1.25e100) == "1.25e100");
     ulong one = 1;
     assert(fmt(*cast(double*)&one) == "5e-324"); // smallest subnormal
-    assert(fmt(1.7976931348623157e308) == "1.7976931348623157e+308");
+    assert(fmt(1.7976931348623157e308) == "1.7976931348623157e308");
     assert(fmt(1234567890123456.5) == "1234567890123456.5");
-    assert(fmt(12345678901234567.0) == "12345678901234568");
-    assert(fmt(1e17) == "1e+17"); // like %.17g: scientific from 10^17 on
-    assert(fmt(1.5e17) == "1.5e+17");
-    assert(fmt(1e18 + 2048) == "1.000000000000002e+18");
+    assert(fmt(3.0) == "3.0" && fmt(-100.0) == "-100.0" && fmt(1e16) == "10000000000000000.0");
+    assert(fmt(1e-300) == "1e-300" && fmt(2e-7) == "2e-7" && fmt(1.5e-10) == "1.5e-10");
+    assert(fmt(12345678901234567.0) == "12345678901234568.0");
+    assert(fmt(1e17) == "1e17"); // scientific from 10^17 on
+    assert(fmt(1.5e17) == "1.5e17");
+    assert(fmt(1e18 + 2048) == "1.000000000000002e18");
 
     auto rng = Random(11);
     foreach (_; 0 .. 100_000) {

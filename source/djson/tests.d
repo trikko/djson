@@ -207,7 +207,7 @@ unittest {
     // From std.json, members sorted by key
     JSONValue src = std.json.parseJSON(`{"z": [1, 2.5, -3, true, null], "a": {"s": "x\ny"}, "u": 18446744073709551615}`);
     JValue back = JValue(src);
-    assert(back.toJSON() == `{"a":{"s":"x\ny"},"u":1.8446744073709552e+19,"z":[1,2.5,-3,true,null]}`);
+    assert(back.toJSON() == `{"a":{"s":"x\ny"},"u":1.8446744073709552e19,"z":[1,2.5,-3,true,null]}`);
     assert(back.get!double("z", 1) == 2.5);
     back.set("added", "a", "t");
     assert(back.get!string("/a/t") == "added");
@@ -1647,11 +1647,12 @@ unittest {
 // Negative zero is kept
 unittest {
     import std.math : signbit;
-    assert(JValue(-0.0).toJSON() == `-0`);
-    assert(JValue(0.0).toJSON() == `0`);
+    assert(JValue(-0.0).toJSON() == `-0.0`);
+    assert(JValue(0.0).toJSON() == `0.0`);
+    assert(JValue(0).toJSON() == `0`);
     foreach (src; [`-0`, `-0.0`, `-0e5`, `[-0]`]) {
-        assert(parseJSON(src).toJSON() == (src[0] == '[' ? `[-0]` : `-0`), src);
-        assert(parseJSONComplete(src).toJSON() == (src[0] == '[' ? `[-0]` : `-0`), src);
+        assert(parseJSON(src).toJSON() == (src[0] == '[' ? `[-0.0]` : `-0.0`), src);
+        assert(parseJSONComplete(src).toJSON() == (src[0] == '[' ? `[-0.0]` : `-0.0`), src);
     }
     assert(signbit(parseJSON(`-0`).get!double));
     assert(signbit(JValue(-0.0).toStdJSON().floating));
@@ -1762,7 +1763,9 @@ unittest {
     foreach (long v; [0L, 1, -1, 9, 10, -10, 99, 100, -100, 101, 999, 1000, 12_345, -987_654_321,
             4_294_967_296, 1_000_000_000_000_000, 9_007_199_254_740_993, -9_000_000_000_000_000_000,
             9_000_000_000_000_000_000])
-        assert(JValue(v).toJSON() == (cast(long)cast(double)v).to!string, v.to!string);
+        assert(JValue(v).toJSON() == v.to!string, v.to!string);  // exact since 0.9.8
+    // A double with an integral value is written as a double
+    assert(JValue(cast(double)9_007_199_254_740_993L).toJSON() == "9007199254740992.0");
 
     // Reference escaper: every byte below 0x20, '"' and '\' escaped, the rest copied
     static string reference(string s) {
@@ -1891,4 +1894,69 @@ unittest {
         immutable num = s.idup;
         same(num, strtod(num.toStringz, null));
     }
+}
+
+// Integer literals that fit in a long are kept exact (since 0.9.8)
+unittest {
+    import std.json : JSONValue, parseStdJSON = parseJSON;
+    enum doc = `[9223372036854775807, -9223372036854775808, 1234567890123456789, 505874924095815681,
+                 0, -1, 9223372036854775808, -9223372036854775809, -0, 1.0, 1e2, 18446744073709551615]`;
+    foreach (v; [parseJSON(doc), parseJSONComplete(doc)]) {
+        assert(v[0].isInteger && v[0].get!long == long.max);
+        assert(v[1].isInteger && v[1].get!long == long.min);
+        assert(v[2].get!long == 1_234_567_890_123_456_789);
+        assert(v[3].get!long == 505_874_924_095_815_681);
+        assert(v[3].get!double == 505_874_924_095_815_681.0);  // nearest double
+        assert(v[4].isInteger && v[5].isInteger && v[5].get!int == -1);
+        assert(!v[6].isInteger && v[6].get!double == 9_223_372_036_854_775_808.0);  // beyond long: double
+        assert(!v[7].isInteger);
+        assert(!v[8].isInteger && v[8].toJSON() == "-0.0");  // negative zero stays a double
+        assert(!v[9].isInteger && v[9].get!long == 1);    // a fraction or exponent makes a double
+        assert(!v[10].isInteger && v[10].get!long == 100);
+        assert(!v[11].isInteger);
+        assert(v.toJSON() == "[9223372036854775807,-9223372036854775808,1234567890123456789,"
+            ~ "505874924095815681,0,-1,9.223372036854776e18,-9.223372036854776e18,-0.0,1.0,100.0,1.8446744073709552e19]",
+            v.toJSON());
+        assert(!v[2].isString && v[2].isNumber);
+    }
+
+    // Built from D integers
+    assert(JValue(long.max).isInteger && JValue(long.max).toJSON() == "9223372036854775807");
+    assert(JValue(uint.max).isInteger && JValue(uint.max).get!long == 4_294_967_295);
+    assert(JValue(cast(ulong)long.max).isInteger);
+    assert(!JValue(ulong.max).isInteger && JValue(ulong.max).toJSON() == "1.8446744073709552e19");
+    assert(JValue(cast(ubyte)200).get!int == 200 && JValue(cast(short)-5).get!long == -5);
+    assert(!JValue(2.0).isInteger && JValue(2.0).toJSON() == "2.0");
+
+    // Mutation, struct binding, JSON Pointer, JSONPath, walker
+    auto o = parseJSON(`{"id": 1}`);
+    o["id"] = 505_874_924_095_815_681L;
+    assert(o.toJSON() == `{"id":505874924095815681}`);
+    o.set(long.min, "/big");
+    assert(o.get!long("/big") == long.min);
+    @JSON struct Tweet { long id; double score; }
+    auto t = toJSON(Tweet(505_874_924_095_815_681, 1.5));
+    assert(t.toJSON() == `{"id":505874924095815681,"score":1.5}`);
+    assert(fromJSON!Tweet(parseJSON(t.toJSON())).id == 505_874_924_095_815_681);
+    auto sel = parseJSON(`{"a": [{"id": 9007199254740993}]}`).select("$.a[*].id");
+    foreach (ref v; sel) assert(v.get!long == 9_007_199_254_740_993);
+    long walked;
+    walkJSON!("$.a[*].id", (long v) { walked = v; })(`{"a": [{"id": 9007199254740993}]}`);
+    assert(walked == 9_007_199_254_740_993);
+
+    // Lazy parsing with data arriving in pieces
+    auto partial = parseJSON(`[12345`);
+    partial.appendData(`67890123456789]`);
+    assert(partial[0].isInteger && partial[0].get!long == 1_234_567_890_123_456_789);
+
+    // std.json interop keeps the exact value both ways
+    auto std = JValue(parseStdJSON(`{"n": 9223372036854775807, "u": 18446744073709551615}`));
+    assert(std["n"].get!long == long.max);
+    assert(!std["u"].isInteger);
+    assert(parseJSON(`[505874924095815681]`).toStdJSON()[0].integer == 505_874_924_095_815_681);
+
+    // A raw `number` written by hand wins over a stale integer
+    auto raw = parseJSONComplete(`[123]`);
+    raw[0].number = 2.5;
+    assert(raw.toJSON() == "[2.5]");
 }

@@ -104,10 +104,9 @@ package void evaluateNode(JValue* v) @trusted {
         }
     } else if (isDigitChar(c) || c == '-') {
         string currentS = s;
-        double numVal = consumeNumber(currentS);
+        consumeNumberInto(currentS, v);
         s = currentS;
         v.type = JType.Number;
-        v.number = numVal;
     } else {
         throw new JSONSyntaxException("Invalid JSON token: " ~ c);
     }
@@ -571,12 +570,13 @@ private bool eiselLemire(ulong w, int q, out double result) @trusted pure nothro
     return true;
 }
 
-/++ Consumes a number from string and returns it, mutating s.
+/++ Consumes a number from string into `*dest` (number, and the exact integer for integer
+    literals that fit in a long; the caller sets the type), mutating s.
     Validates the number and accumulates its decimal mantissa in a single pass, then converts it
     exactly with doubles (Clinger) for up to 15 digits and a decimal exponent within ±22, with
     Eisel-Lemire for up to 19 digits, and with an exact big-decimal conversion for the remaining
     cases (djson.decimal). ++/
-private double consumeNumber(ref string s) @trusted {
+private void consumeNumberInto(ref string s, JValue* dest) @trusted {
     size_t i = 0;
     immutable n = s.length;
     bool neg = false;
@@ -599,6 +599,19 @@ private double consumeNumber(ref string s) @trusted {
     } else {
         throw new JSONSyntaxException("Invalid number format");
     }
+
+    // Integer literal that fits in a long: kept exact. "-0" stays a double (negative zero)
+    if ((i >= n || (s[i] != '.' && s[i] != 'e' && s[i] != 'E')) && !truncated) {
+        if (neg ? (mantissa != 0 && mantissa <= (1UL << 63)) : mantissa <= long.max) {
+            immutable long value = neg ? -cast(long)mantissa : cast(long)mantissa;
+            s = s[i .. $];
+            dest.number = cast(double)value;
+            dest.integer = value;
+            dest.hasInteger = true;
+            return;
+        }
+    }
+    dest.hasInteger = false;
 
     if (i < n && s[i] == '.') {
         i++;
@@ -636,11 +649,11 @@ private double consumeNumber(ref string s) @trusted {
         else if (digits <= 15 && exp10 >= 0 && exp10 <= 22) result = cast(double)mantissa * exactPowersOf10[exp10];
         else if (digits <= 15 && exp10 < 0 && exp10 >= -22) result = cast(double)mantissa / exactPowersOf10[-exp10];
         else ok = eiselLemire(mantissa, exp10, result);
-        if (ok) return neg ? -result : result;
+        if (ok) { dest.number = neg ? -result : result; return; }
     }
 
     // Slow path, exact: many digits, subnormals, huge exponents
-    return decimalToDouble(numStr);
+    dest.number = decimalToDouble(numStr);
 }
 
 package string consumeString(ref string s) @trusted {
@@ -843,7 +856,7 @@ private void parseScalarInto(ref string s, JValue* dest) @trusted {
         dest.str = consumeString(s);
         dest.type = JType.String;
     } else if (isDigitChar(c) || c == '-') {
-        dest.number = consumeNumber(s);
+        consumeNumberInto(s, dest);
         dest.type = JType.Number;
     } else if (c == 't') {
         if (s.length < 4 || s[0..4] != "true") throw new JSONSyntaxException("Invalid boolean");
