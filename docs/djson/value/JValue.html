@@ -111,27 +111,9 @@ document.getElementById('symbolSearchPane').style.display = 'block';</script>
 								</a>
 								<span class="tableEntryAnnotation">(d)</span>
 							</td>
-							<td>Construct a JSON numeric value.
-</td>
-						</tr>
-						<tr>
-							<td>
-								<a href="../../djson/value/JValue.this.html" class="public">
-									<code>this</code>
-								</a>
-								<span class="tableEntryAnnotation">(d)</span>
-							</td>
-							<td>Construct a JSON numeric value from long.
-</td>
-						</tr>
-						<tr>
-							<td>
-								<a href="../../djson/value/JValue.this.html" class="public">
-									<code>this</code>
-								</a>
-								<span class="tableEntryAnnotation">(d)</span>
-							</td>
-							<td>Construct a JSON numeric value from int.
+							<td>Construct a JSON numeric value. Integers (<code class="lang-d"><span class="typ">int</span></code>, <code class="lang-d"><span class="typ">long</span></code>, <code class="lang-d"><span class="typ">uint</span></code>, <code class="lang-d"><span class="typ">ubyte</span></code>, ...) are kept exact
+        (see <code class="lang-d"><a href="../../djson/value/JValue.isInteger.html"><span class="pln">isInteger</span></a></code>), except <code class="lang-d"><span class="typ">ulong</span></code> values above <code class="lang-d"><span class="typ">long<wbr/></span><span class="pun">.</span><span class="pln">max</span></code>, which become a <code class="lang-d"><span class="typ">double</span></code>. A
+        template, so that every numeric type picks it exactly instead of an ambiguous conversion.
 </td>
 						</tr>
 						<tr>
@@ -222,7 +204,7 @@ document.getElementById('symbolSearchPane').style.display = 'block';</script>
 							<td>
 								<a href="../../djson/value/JValue.number.html" class="public"><code>number</code></a>
 							</td>
-							<td class="typecol"><code class="prettyprint lang-d"><span class="typ">double</span></code></td><td>Value if type is JType.Number
+							<td class="typecol"><code class="prettyprint lang-d"><span class="typ">double</span></code></td><td>Value if type is JType.Number (always set, also for integers)
 </td>
 						</tr>
 						<tr>
@@ -266,6 +248,16 @@ document.getElementById('symbolSearchPane').style.display = 'block';</script>
 								<a href="../../djson/value/JValue.isBool.html" class="public property"><code>isBool</code></a><span class="tableEntryAnnotation">[get]</span>
 							</td>
 							<td class="typecol"><code class="prettyprint lang-d"><span class="typ">bool</span></code></td><td>Returns true if this value represents JSON bool.
+</td>
+						</tr>
+						<tr>
+							<td>
+								<a href="../../djson/value/JValue.isInteger.html" class="public property"><code>isInteger</code></a><span class="tableEntryAnnotation">[get]</span>
+							</td>
+							<td class="typecol"><code class="prettyprint lang-d"><span class="typ">bool</span></code></td><td>Returns true if this value is a number stored as an exact 64-bit integer: an integer literal
+        (no fraction, no exponent) between <code class="lang-d"><span class="typ">long<wbr/></span><span class="pun">.</span><span class="pln">min</span></code> and <code class="lang-d"><span class="typ">long<wbr/></span><span class="pun">.</span><span class="pln">max</span></code>, or a value built from a D
+        integer. <code class="lang-d"><a href="../../djson/value/JValue.get.html"><span class="pln">get</span></a><span class="pun">!</span><span class="typ">long</span></code> then returns it exactly and <code class="lang-d"><a href="../../djson/value/JValue.toJSON.html"><span class="pln">toJSON</span></a></code> writes every digit, also beyond
+        2^53; <code class="lang-d"><a href="../../djson/value/JValue.get.html"><span class="pln">get</span></a><span class="pun">!</span><span class="typ">double</span></code> and <code class="lang-d"><a href="../../djson/value/JValue.number.html"><span class="pln">number</span></a></code> give the nearest <code class="lang-d"><span class="typ">double</span></code>. *(since 0.9.8)*
 </td>
 						</tr>
 						<tr>

@@ -64,6 +64,7 @@
 <url><loc>http://127.0.0.1/djson/value/JValue.has.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.isArray.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.isBool.html</loc></url>
+<url><loc>http://127.0.0.1/djson/value/JValue.isInteger.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.isNull.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.isNumber.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.isObject.html</loc></url>
@@ -88,8 +89,6 @@
 <url><loc>http://127.0.0.1/djson/value/JValue.select.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.set.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.str.html</loc></url>
-<url><loc>http://127.0.0.1/djson/value/JValue.this.html</loc></url>
-<url><loc>http://127.0.0.1/djson/value/JValue.this.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.this.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.this.html</loc></url>
 <url><loc>http://127.0.0.1/djson/value/JValue.this.html</loc></url>

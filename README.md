@@ -15,7 +15,8 @@ A lazy JSON parser for the D programming language. Parses only what you access: 
 - **Binding**: bind D structs and classes to JSON objects and arrays
 - **Mutation**: set values, add keys, remove branches, then serialize back to JSON
 - **Interop with `std.json`**: convert to/from `std.json.JSONValue` when needed
-- **Strict JSON compliance**: passes 283/283 tests from the [JSONTestSuite](https://github.com/nst/JSONTestSuite)
+- **Strict JSON compliance**: passes 283/283 tests from the [JSONTestSuite](https://github.com/nst/JSONTestSuite) and all 136 conformance tests of [nativejson-benchmark](https://github.com/miloyip/nativejson-benchmark)
+- **Exact numbers**: integers kept exact up to 64 bits, doubles correctly rounded for any number of digits (checked on the 5.3 million cases of [parse-number-fxx-test-data](https://github.com/nigeltao/parse-number-fxx-test-data))
 - **Performance**: faster than `std.json`
 
 ## Documentation

@@ -65,6 +65,7 @@ var symbols = [
 {name: 'djson.value.JValue.has', kind: "functiondeclaration", path: './djson/value/JValue.has.html', attributes: []},
 {name: 'djson.value.JValue.isArray', kind: "functiondeclaration", path: './djson/value/JValue.isArray.html', attributes: ["property"]},
 {name: 'djson.value.JValue.isBool', kind: "functiondeclaration", path: './djson/value/JValue.isBool.html', attributes: ["property"]},
+{name: 'djson.value.JValue.isInteger', kind: "functiondeclaration", path: './djson/value/JValue.isInteger.html', attributes: ["property"]},
 {name: 'djson.value.JValue.isNull', kind: "functiondeclaration", path: './djson/value/JValue.isNull.html', attributes: ["property"]},
 {name: 'djson.value.JValue.isNumber', kind: "functiondeclaration", path: './djson/value/JValue.isNumber.html', attributes: ["property"]},
 {name: 'djson.value.JValue.isObject', kind: "functiondeclaration", path: './djson/value/JValue.isObject.html', attributes: ["property"]},

@@ -6,7 +6,7 @@ description: Official reference for djson, the lazy JSON parser and serializer f
 # djson
 
 djson is a lazy JSON parser and serializer for the D programming language, in pure D,
-with no dependencies. Version 0.9.7.
+with no dependencies. Version 0.9.8.
 
 Read the reference before writing djson code. It is two files:
 
@@ -73,8 +73,10 @@ void main()
 - A path is either variadic (`"users", 0, "name"`) or one JSON Pointer string starting
   with `/` (`"/users/0/name"`, `~1` for `/` and `~0` for `~` in keys). A single string
   without `/` is a plain key. JSONPath (`$...`) only works with `select` and `walkJSON`.
-- Numbers are stored as `double`. `get!int` / `get!long` truncate (`3.7` → `3`) and
-  integers above 2^53 lose precision: read them as strings if they must be exact.
+- Integer literals that fit in a `long` (no fraction, no exponent) are kept exact:
+  `isInteger` is true, `get!long` returns every digit, also beyond 2^53, and `toJSON`
+  writes them back unchanged. Other numbers are `double` (`get!long` truncates `3.7` → `3`)
+  and are written as doubles: `3.0`, `-0.0`, `1e21`. To write `3`, store an integer type.
 - `json["key"]` and `json[0]` throw `JSONException` when missing; `getPtr("key")` returns
   `null` instead. Both take one key, matched literally: `json["/a/b"]` and `getPtr("/a/b")`
   look for a member named `/a/b`, they do not read a JSON Pointer as `get` and `has` do.

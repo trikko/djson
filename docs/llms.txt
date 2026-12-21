@@ -1,6 +1,6 @@
 # djson: lazy JSON for D
 
-djson is a lazy JSON parser and serializer for the D programming language, in pure D, with no dependencies. This file documents version 0.9.7. It parses only the parts of a document that are read; it also has an eager parser, JSONPath queries, a single-pass callback walker, struct binding, builders, mutation, resumable parsing of truncated input and conversion to and from `std.json`.
+djson is a lazy JSON parser and serializer for the D programming language, in pure D, with no dependencies. This file documents version 0.9.8. It parses only the parts of a document that are read; it also has an eager parser, JSONPath queries, a single-pass callback walker, struct binding, builders, mutation, resumable parsing of truncated input and conversion to and from `std.json`.
 
 The whole API, with the rules and worked examples, is in [llms-full.txt](https://trikko.github.io/djson/llms-full.txt). The rules that are easiest to get wrong are in [AGENTS.md](https://trikko.github.io/djson/AGENTS.md). HTML reference: <https://trikko.github.io/djson/djson.html>.
 
@@ -9,7 +9,7 @@ The whole API, with the rules and worked examples, is in [llms-full.txt](https:/
 - **JValue**: every node of a document (a struct). `type` is a `JType`: `Null`, `Bool`, `Number`, `String`, `Object`, `Array`.
 - **Lazy parsing**: `parseJSON(text)` parses nothing until a value is read, and then only what is needed. Parts never read are never validated. `parseJSONComplete(text)` parses and validates everything in one pass.
 - **Paths**: `get`, `safe`, `has`, `set`, `append` take variadic segments (`"users", 0, "name"`) or a JSON Pointer (`"/users/0/name"`). JSONPath (`$..name`) is for `select` and `walkJSON`.
-- **Numbers** are `double`; object members keep their order.
+- **Numbers**: integer literals that fit in a `long` are kept exact (`isInteger`, `get!long`); the others are `double`, correctly rounded. Doubles are written as doubles (`3.0`, `-0.0`, `1e21`). Object members keep their order.
 - **Errors**: `JSONException`, and its subclasses `JSONSyntaxException` (invalid JSON) and `JSONPartialException` (truncated input).
 - **Name clashes**: `std.json` also has `parseJSON`, `toJSON`, `JSONException`; use `static import std.json;`.
 
