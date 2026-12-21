@@ -106,8 +106,8 @@ package Decimal toDecimal(double v) @trusted pure nothrow @nogc {
 }
 
 /++ Writes a finite, nonzero double into `buf` and returns the text, in the style of `%.17g`
-    but with the shortest digits that round-trip: fixed notation for decimal exponents in
-    [-4, 17), scientific otherwise (`1.5e-07`, `1e+21`). ++/
+    but with the shortest digits that round-trip: fixed notation for decimal exponents from
+    -4 to 16, scientific otherwise (`1.5e-07`, `1e+21`). ++/
 package char[] formatDouble(double d, return ref char[32] buf) @safe pure nothrow @nogc {
     size_t o = 0;
     if (d < 0) {
