@@ -27,6 +27,7 @@ SOFTWARE.
 module djson.parser;
 
 import djson.value;
+import djson.decimal : decimalToDouble;
 import std.string;
 import std.conv;
 import std.array;
@@ -573,7 +574,8 @@ private bool eiselLemire(ulong w, int q, out double result) @trusted pure nothro
 /++ Consumes a number from string and returns it, mutating s.
     Validates the number and accumulates its decimal mantissa in a single pass, then converts it
     exactly with doubles (Clinger) for up to 15 digits and a decimal exponent within ±22, with
-    Eisel-Lemire for up to 19 digits, and with std.conv only for the remaining cases. ++/
+    Eisel-Lemire for up to 19 digits, and with an exact big-decimal conversion for the remaining
+    cases (djson.decimal). ++/
 private double consumeNumber(ref string s) @trusted {
     size_t i = 0;
     immutable n = s.length;
@@ -637,11 +639,8 @@ private double consumeNumber(ref string s) @trusted {
         if (ok) return neg ? -result : result;
     }
 
-    try {
-        return to!double(numStr);
-    } catch(Exception e) {
-        throw new JSONSyntaxException("Invalid number format: " ~ numStr);
-    }
+    // Slow path, exact: many digits, subnormals, huge exponents
+    return decimalToDouble(numStr);
 }
 
 package string consumeString(ref string s) @trusted {

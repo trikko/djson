@@ -1839,3 +1839,56 @@ unittest {
     assert(parseJSON(doc).select("$.a..b[*]").length == 3);
     assert(parseJSON(doc).select("$..*").length == parseJSONComplete(doc).select("$..*").length);
 }
+
+// Numbers the fast paths cannot decide (more than 19 digits, subnormals, huge exponents) are
+// converted exactly: nativejson-benchmark's "Parse Double" cases, then random ones checked
+// against the C library's strtod (correctly rounded on glibc)
+unittest {
+    import core.stdc.stdlib : strtod;
+    import std.string : toStringz;
+    import std.random : Random, uniform;
+    import std.array : replicate;
+    import std.format : format;
+
+    static ulong bitsOf(double d) @trusted { return *cast(ulong*)&d; }
+    static void same(string num, double expected) {
+        foreach (v; [parseJSON("[" ~ num ~ "]"), parseJSONComplete("[" ~ num ~ "]")]) {
+            immutable got = v[0].get!double;
+            assert(bitsOf(got) == bitsOf(expected), format("%s: %a instead of %a", num, got, expected));
+        }
+    }
+
+    same("1e-10000", 0.0);
+    same("-1e-10000", -0.0);
+    same("1e-214748363", 0.0);
+    same("1e-214748364", 0.0);
+    same("1" ~ replicate("0", 308), 1e308);
+    same("2.22507385850720113605740979670913197593481954635164564e-308", 0x1.ffffffffffffep-1023);
+    same("2.22507385850720113605740979670913197593481954635164565e-308", 0x1p-1022);
+    same("0.999999999999999944488848768742172978818416595458984374", 0x1.fffffffffffffp-1);
+    same("0.999999999999999944488848768742172978818416595458984375", 1.0);
+    same("1.00000000000000011102230246251565404236316680908203126", 0x1.0000000000001p+0);
+    same("7205759403792793199999e-5", 72057594037927928.0);
+    same("922337203685477529599999e-5", 9223372036854774784.0);
+    same("1014120480182583464902367222169599999e-5", 10141204801825834086073718800384.0);
+    same("5708990770823839207320493820740630171355185151999e-3", 5708990770823838890407843763683279797179383808.0);
+    // A long mantissa that ends exactly halfway, then just past it
+    same("9007199254740993" ~ replicate("0", 30) ~ "e-30", 9007199254740992.0);
+    same("9007199254740993" ~ replicate("0", 30) ~ "1e-31", 9007199254740994.0);
+
+    auto rng = Random(20261221);
+    foreach (_; 0 .. 20_000) {
+        char[] s;
+        if (uniform(0, 2, rng)) s ~= '-';
+        s ~= cast(char)('1' + uniform(0, 9, rng));
+        immutable ndig = uniform(18, 60, rng);
+        immutable dot = uniform(0, ndig, rng);
+        foreach (k; 0 .. ndig) {
+            if (k == dot) s ~= '.';
+            s ~= cast(char)('0' + uniform(0, 10, rng));
+        }
+        s ~= format("e%d", uniform(-345, 310, rng));
+        immutable num = s.idup;
+        same(num, strtod(num.toStringz, null));
+    }
+}
