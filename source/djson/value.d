@@ -298,6 +298,7 @@ struct JValue {
     }
 
     /++ Evaluates current node if it is currently in Unparsed (lazy) state. ++/
+    pragma(inline, true)
     package void evaluateSelf() {
         if (type == JType.Unparsed) {
             djson.parser.evaluateNode(&this);
@@ -326,12 +327,14 @@ struct JValue {
         (no fraction, no exponent) between `long.min` and `long.max`, or a value built from a D
         integer. `get!long` then returns it exactly and `toJSON` writes every digit, also beyond
         2^53; `get!double` and `number` give the nearest `double`. *(since 0.9.8)* ++/
+    pragma(inline, true)
     @property bool isInteger() {
         evaluateSelf();
         return exactInteger;
     }
 
     // isInteger without evaluating; a stale flag (raw `number` written by hand) is ignored
+    pragma(inline, true)
     package bool exactInteger() const @trusted pure nothrow @nogc {
         return type == JType.Number && hasInteger && cast(double)integer == number;
     }
